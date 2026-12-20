@@ -1,56 +1,53 @@
-# Welcome to your Expo app 👋
+# Advocate Office & Legal Case Management System
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A multi-tenant Digital Advocate Diary and Case Management platform: case register, daily case diary, hearing proceedings with next-date scheduling, dashboard, day summaries, calendar, clients, tasks and documents, delivered as one Expo app that runs on Android, iOS and the web.
 
-## Get started
+## Layout
 
-1. Install dependencies
+| Path | What it is |
+|---|---|
+| `docs/01-mvp-scope.md` | Scope decisions and the business rules the MVP must enforce |
+| `docs/02-architecture.md` | Modular-monolith architecture, roles, tenancy, storage |
+| `docs/03-data-model.md` | PostgreSQL schema and derived diary/dashboard logic |
+| `docs/04-api-contract.md` | Binding REST contract for `/api/v1` (kept in sync with the backend) |
+| `docs/05-implementation-plan.md` | Phases, acceptance criteria, run instructions |
+| `backend/` | Spring Boot 3 (Java 17) REST service: Flyway migrations, JWT auth, role matrix, office-scoped repositories, audit log, local-disk document storage (S3-ready interface) |
+| `app/` | Expo (TypeScript, expo-router) client for mobile and web: Dashboard, Cases, Diary, Calendar, More |
+| `tools/maven/` | Local Maven 3.9.9 used for builds in this workspace |
 
-   ```bash
-   npm install
-   ```
+## Quick start
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+The local backend uses the same Neon Postgres database as Cloud Run (project `innoture-advocate-dev`, database `neondb`). Changes affect all users immediately. Each developer needs Google Cloud CLI access to the two database secrets described in [backend setup](backend/README.md). Sign in once per machine with `gcloud auth login`.
 
 ```bash
-npm run reset-project
+cd backend
+../tools/maven/bin/mvn spring-boot:run
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Sign in with an existing Advocate Office account. Local startup does not create users, run migrations or seed demo cases.
 
-### Other setup steps
+Open [Swagger](http://localhost:8080/swagger-ui/index.html) to inspect the API. Run tests separately with `../tools/maven/bin/mvn test` from `backend/`.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Start the web client in a separate terminal from the project root, then open http://localhost:8081.
 
-## Learn more
+```bash
+cd app
+npm install
+EXPO_PUBLIC_API_URL=http://localhost:8080/api/v1 npx expo start --web --localhost --port 8081
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+For mobile development, run `npm start` in `app/` with `EXPO_PUBLIC_API_URL` set to the API address reachable from the device.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## What is verified
 
-## Join the community
+- Backend: `mvn clean verify` green (auth/role matrix, hearing flow rules, tenant isolation).
+- Client: `npx tsc --noEmit` and `expo lint` clean.
+- Live smoke against the running backend: login, dashboard, diary grouping, recording proceedings with a next hearing date (case appears once on the future date, stays on the original date, stage and next-date fields update atomically), duplicate schedule and proceedings replay both rejected with 409, partial `PUT` preserves untouched case fields, notes/task/status round-trips, assistant role denied admin endpoints.
 
-Join our community of developers creating universal apps.
+## Deferred by design
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+eCourts/CNR integration, cause-list import, push notifications, client portal, fee and invoice management, AI summaries, OCR, regional languages, WhatsApp integration. Extension points are documented in `docs/01-mvp-scope.md` and `docs/02-architecture.md`.
+
+## Serverless deployment
+
+See [Cloud Run and Neon deployment](docs/gcp.md). Run `./deploy/gcp.sh --check` for a local build without cloud changes.

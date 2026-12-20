@@ -1,0 +1,9 @@
+SELECT id, internal_ref, case_number, title, status, priority FROM public.cases WHERE id = 'd1908a4e-41bc-45e2-b1c2-546b6a9eb60a';
+
+-[ RECORD 1 ]+----------------------------------------------
+id           | d1908a4e-41bc-45e2-b1c2-546b6a9eb60a
+internal_ref | CAS-2026-1
+case_number  | SAMPLE-2026-1220
+title        | Sample Case – Cedar Textiles v. Maple Traders
+status       | ACTIVE
+priority     | NORMAL

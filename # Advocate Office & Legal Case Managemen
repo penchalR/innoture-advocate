@@ -1,0 +1,483 @@
+# Advocate Office & Legal Case Management System – Application Development Prompt
+
+## 1. Role and Objective
+
+Act as a Senior Solution Architect, Legal Domain Expert, UX Designer and Full-Stack Application Developer.
+
+Design and develop a production-ready Advocate Office Management application for Indian advocates, law firms, junior advocates and office assistants.
+
+The primary objective is to digitize daily case management activities, maintain case history, track court hearing dates, record hearing proceedings, manage upcoming hearings and provide actionable daily summaries.
+
+The application should function as a **Digital Advocate Diary and Case Management Platform**.
+
+Prioritize simplicity, usability, security, performance and minimal data entry.
+
+## 2. Core Business Requirements
+
+The application should enable advocates to:
+
+- Maintain all existing and newly registered cases.
+- View cases scheduled for today, tomorrow or any selected date.
+- Record daily court proceedings and hearing outcomes.
+- Update the next hearing date and purpose.
+- Maintain complete chronological case history.
+- Track pending activities and filing deadlines.
+- Receive reminders for upcoming hearings.
+- Generate day-wise, week-wise and month-wise case summaries.
+- Manage client information and case documents.
+- Monitor the overall workload of the advocate's office.
+
+## 3. User Roles
+
+### Advocate / Office Administrator
+
+- Complete access to office operations.
+- Create, update and assign cases.
+- Manage advocates and office staff.
+- View dashboards and reports.
+- Review case proceedings and hearing updates.
+
+### Junior Advocate
+
+- View assigned cases.
+- Update hearing proceedings.
+- Enter next hearing dates.
+- Manage assigned tasks.
+- Upload case documents.
+
+### Office Assistant / Clerk
+
+- Register cases and clients.
+- Maintain hearing schedules.
+- Update permitted case information.
+- Generate daily case lists.
+- Manage documents and reminders.
+
+Implement configurable role-based access control.
+
+## 4. Case Management
+
+Provide a centralized case register with the following information:
+
+| Field | Description |
+|---|---|
+| Internal Case ID | Automatically generated reference |
+| Case Number | Court-assigned case number |
+| Case Year | Registration year |
+| CNR Number | Unique court case reference, where available |
+| Case Type | Civil, Criminal, Family, Consumer, etc. |
+| Case Title | Petitioner vs Respondent |
+| Court Name | Name of the court |
+| Court Location | District, city or location |
+| Court Hall | Courtroom details |
+| Judge Name | Optional |
+| Client Name | Linked client |
+| Representing Party | Petitioner, Respondent, Accused, etc. |
+| Opposite Party | Opposing party details |
+| Opposite Advocate | Optional |
+| Filing Date | Original filing date |
+| Registration Date | Court registration date |
+| Previous Hearing Date | Most recent completed hearing |
+| Next Hearing Date | Upcoming hearing date |
+| Hearing Purpose | Evidence, Arguments, Orders, etc. |
+| Case Stage | Current legal stage |
+| Assigned Advocate | Responsible advocate |
+| Case Status | Active, Stayed, Reserved, Disposed, Closed |
+| Priority | Normal, High, Urgent |
+| Remarks | Additional information |
+
+Allow cases to be created manually, edited, searched, filtered, archived and imported through Excel or CSV.
+
+Support configurable case types, courts, case stages and hearing purposes instead of hardcoding them.
+
+## 5. Daily Case Diary
+
+This is the most important module of the application.
+
+Provide a daily diary showing all cases scheduled for the selected date.
+
+The default view should display today's cases.
+
+Include the following information:
+
+- Court name and court hall.
+- Case number and case title.
+- Client name.
+- Cause list serial number, if available.
+- Hearing time, if available.
+- Current case stage.
+- Hearing purpose.
+- Assigned advocate.
+- Previous hearing remarks.
+- Preparation requirements.
+- Hearing update status.
+
+Allow grouping by court, advocate and hearing status.
+
+Provide quick navigation for:
+
+- Yesterday.
+- Today.
+- Tomorrow.
+- This week.
+- Next week.
+- Custom date.
+
+Provide quick actions to call the client, view case history, update proceedings, assign tasks and enter the next hearing date.
+
+## 6. Hearing Proceedings and Next Hearing Date
+
+After attending a hearing, the advocate or authorized staff member should be able to record:
+
+- Hearing date.
+- Advocate who attended.
+- Hearing proceedings.
+- Court directions or observations.
+- Hearing outcome.
+- Current case stage.
+- Next hearing date.
+- Next hearing purpose.
+- Documents required for the next hearing.
+- Filing deadlines.
+- Follow-up actions.
+- Additional remarks.
+- Court order or supporting attachments.
+
+Support hearing outcomes such as:
+
+- Adjourned.
+- Evidence recorded.
+- Arguments heard.
+- Notice issued.
+- Counter to be filed.
+- Orders reserved.
+- Judgment pronounced.
+- Disposed.
+- Next date awaited.
+- Hearing not conducted.
+
+### Critical Business Rules
+
+1. Every hearing update must create or update a uniquely identified hearing record without overwriting previous hearing history.
+2. When a next hearing date is entered, the system must automatically schedule the case for that date.
+3. The case master must reflect the current stage and next hearing date.
+4. The case must remain visible in the historical diary of the original hearing date.
+5. Cases without completed hearing updates must appear in the Pending Hearing Updates section.
+6. Cases awaiting a next hearing date must appear in a separate follow-up list.
+7. Disposed cases must not appear in future hearing schedules unless explicitly reopened or rescheduled by an authorized user.
+8. Rescheduling and corrections must preserve an audit trail.
+9. Prevent duplicate hearing records and duplicate next hearing schedules.
+10. Update the hearing record, next hearing schedule and case master atomically.
+
+## 7. Dashboard
+
+Design a modern dashboard that provides an immediate view of office operations.
+
+Display:
+
+- Total active cases.
+- Today's hearings.
+- Tomorrow's hearings.
+- Upcoming hearings this week.
+- Hearings updated today.
+- Pending hearing updates.
+- Cases awaiting next hearing dates.
+- Upcoming filing deadlines.
+- Overdue tasks.
+- Cases disposed this month.
+
+Provide clickable dashboard cards that navigate to the corresponding filtered case list.
+
+Include a court-wise breakdown of today's hearings and advocate-wise workload summary.
+
+## 8. Day-Wise Summary
+
+Generate an automated daily summary for every selected date.
+
+The summary should contain:
+
+- Total hearings scheduled.
+- Hearings attended.
+- Hearings not conducted.
+- Proceedings updated.
+- Cases adjourned.
+- Cases disposed.
+- Next hearing dates assigned.
+- Cases awaiting next hearing dates.
+- Pending hearing updates.
+- Tasks and deadlines created.
+
+Provide a detailed table containing:
+
+| Case Number | Court | Client | Hearing Outcome | Next Hearing Date | Next Purpose | Remarks |
+|---|---|---|---|---|---|---|
+
+Support PDF and Excel export, printing and sharing through WhatsApp using the device's supported sharing mechanism.
+
+Restrict confidential case information in shared reports according to user permissions.
+
+## 9. Calendar Management
+
+Provide daily, weekly and monthly calendar views.
+
+Display court hearings, filing deadlines, client meetings, office appointments and follow-up tasks.
+
+Use distinct visual indicators for:
+
+- Scheduled hearings.
+- Completed hearings.
+- Pending updates.
+- Filing deadlines.
+- Urgent activities.
+- Client appointments.
+
+Allow users to select any date to view the complete daily case list.
+
+Highlight potential hearing conflicts across different courts or assigned advocates.
+
+## 10. Case History and Timeline
+
+Each case must have a dedicated detail page containing:
+
+- Case overview.
+- Client information.
+- Hearing timeline.
+- Previous and upcoming hearing dates.
+- Court proceedings.
+- Case stage changes.
+- Documents and orders.
+- Assigned tasks.
+- Internal notes.
+- Activity and audit history.
+
+Display the complete hearing history in chronological order.
+
+Provide the ability to search and filter historical proceedings.
+
+## 11. Client Management
+
+Maintain a centralized client register containing:
+
+- Client name.
+- Mobile number.
+- Email address.
+- Address.
+- Associated cases.
+- Communication history.
+- Internal notes.
+- Supporting documents.
+
+Support multiple cases per client and multiple clients per case where applicable.
+
+Provide quick access to phone calls, email and WhatsApp communication.
+
+## 12. Task and Reminder Management
+
+Allow advocates to create tasks linked to cases.
+
+Examples:
+
+- File counter.
+- Prepare arguments.
+- Collect documents.
+- Apply for certified copy.
+- Submit evidence.
+- Contact client.
+- Prepare affidavit.
+- File written submissions.
+
+Each task should contain an assigned user, due date, priority, status and completion remarks.
+
+Provide configurable reminders for:
+
+- Hearings scheduled for tomorrow.
+- Hearings scheduled for today.
+- Upcoming filing deadlines.
+- Pending hearing updates.
+- Overdue tasks.
+- Cases awaiting next hearing dates.
+
+Support in-app and push notifications.
+
+## 13. Document Management
+
+Allow secure upload and organization of:
+
+- Petitions.
+- Written statements.
+- Affidavits.
+- Evidence documents.
+- Court orders.
+- Judgments.
+- Notices.
+- Vakalatnama.
+- Supporting documents.
+
+Support PDF, images and common office document formats.
+
+Implement secure document access, file validation, authorized downloads and document activity tracking.
+
+## 14. Search and Reports
+
+Implement global search using:
+
+- Case number.
+- CNR number.
+- Client name.
+- Opposite party name.
+- Court name.
+- Advocate name.
+- Hearing date.
+- Case status.
+
+Provide reports for:
+
+- Daily case diary.
+- Upcoming hearing schedule.
+- Pending hearing updates.
+- Court-wise case list.
+- Advocate-wise case list.
+- Client-wise case list.
+- Active and disposed cases.
+- Cases without next hearing dates.
+- Case stage summary.
+- Pending tasks and deadlines.
+
+Support date filters, PDF and Excel exports.
+
+## 15. User Experience and Design
+
+Design a professional, modern and minimal user interface suitable for advocates and office staff.
+
+Use a white background with navy blue and subtle gold accents.
+
+Prioritize:
+
+- Minimal data entry.
+- Large, readable text.
+- Quick hearing updates.
+- Mobile-first design.
+- Responsive desktop layouts.
+- Clear status indicators.
+- Fast search.
+- Accessible navigation.
+- English, with provision for regional language support.
+
+Mobile bottom navigation:
+
+1. Dashboard
+2. Cases
+3. Diary
+4. Calendar
+5. More
+
+The hearing update workflow should be accessible directly from the daily diary without unnecessary navigation.
+
+## 16. Recommended Technology Stack
+
+Develop a cross-platform solution supporting Android, iOS and web.
+
+### Frontend
+
+- React Native with Expo.
+- TypeScript.
+- Expo Router.
+- React Native Web.
+- TanStack Query.
+- Zustand.
+- React Hook Form.
+- Zod validation.
+
+Evaluate whether the desktop office portal requires a dedicated React frontend based on reporting and data-grid complexity.
+
+### Backend
+
+- Java Spring Boot.
+- REST APIs.
+- OpenAPI documentation.
+- PostgreSQL.
+- Database migrations using Flyway.
+
+Start with a modular monolithic architecture. Do not introduce microservices unless justified by actual requirements.
+
+### Cloud and Infrastructure
+
+- AWS.
+- Amazon S3 for document storage.
+- Amazon RDS PostgreSQL.
+- Amazon Cognito or equivalent secure authentication.
+- Amazon CloudWatch.
+- AWS infrastructure managed through Terraform.
+
+Evaluate cost-effective backend deployment options based on expected usage.
+
+## 17. Security and Data Privacy
+
+Legal case information is highly confidential.
+
+Implement:
+
+- Secure authentication.
+- Role-based authorization.
+- Office-level tenant isolation.
+- Encryption in transit and at rest.
+- Secure document access using time-limited URLs.
+- Audit logging.
+- Automated backups and recovery.
+- Session management.
+- Secure credential storage.
+- Configurable data retention.
+- Authorized data export.
+- Prevention of unauthorized cross-office access.
+
+Do not expose sensitive client or case information in notification previews, application logs or public storage.
+
+Support multiple independent advocate offices using a multi-tenant SaaS architecture.
+
+## 18. Future Enhancements
+
+Design extensibility for:
+
+- Authorized eCourts integration.
+- CNR-based case information retrieval.
+- Court cause list import.
+- Client portal.
+- Professional fee management.
+- Office expense management.
+- Invoice and receipt generation.
+- AI-assisted case history summarization.
+- Voice-to-text hearing notes.
+- Document OCR.
+- Regional language support.
+- WhatsApp Business integration.
+
+Do not assume that public eCourts APIs are available. Verify official integration options, permissions and usage restrictions before implementing automated retrieval.
+
+AI-generated summaries must be clearly identified and reviewed by advocates before being treated as official case records.
+
+## 19. Implementation Approach
+
+Before starting implementation:
+
+1. Analyze the complete business requirements.
+2. Identify gaps, assumptions and dependencies.
+3. Define the MVP scope.
+4. Prepare user journeys and functional workflows.
+5. Design application wireframes.
+6. Prepare system architecture.
+7. Design the database schema and ER diagram.
+8. Define REST API contracts.
+9. Prepare the implementation plan.
+10. Define acceptance criteria and test cases.
+
+Implement the application incrementally, prioritizing case registration, daily diary, hearing updates, next hearing scheduling and daily summaries.
+
+Do not introduce unnecessary technical complexity.
+
+Ensure every feature is connected to real backend APIs and persistent storage. Do not leave mock implementations in production workflows.
+
+Include unit tests, integration tests and end-to-end tests covering hearing rescheduling, pending updates, duplicate prevention, historical records, access control and office-level data isolation.
+
+Provide complete source code, database migration scripts, deployment configuration, API documentation and user documentation.
+
+The final application should be a secure, scalable, easy-to-use and commercially deployable Advocate Office Management SaaS product.

@@ -1,0 +1,6 @@
+spring:
+  flyway:
+    enabled: true
+app:
+  storage:
+    local-dir: target/test-uploads

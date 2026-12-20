@@ -1,0 +1,110 @@
+package com.advocate.office;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+
+/** Login behaviour and spot-checks of the docs/02-architecture.md role matrix. */
+class AuthAndRoleMatrixTest extends AbstractApiTest {
+
+    @Test
+    void loginRejectsWrongPasswordAndAnonymousAccessIsDenied() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", "admin@demo.in", "password", "wrong"))))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/cases"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void assistantCannotManageUsersOrReferenceData() throws Exception {
+        Map<String, Object> user = Map.of("fullName", "Someone", "email",
+                "someone-" + UUID.randomUUID() + "@demo.in", "password", "secret123", "role", "ADVOCATE");
+        perform(post("/api/v1/auth/users"), assistantToken, user).andExpect(status().isForbidden());
+        perform(post("/api/v1/reference/courts"), assistantToken, Map.of("name", "Nope Court"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminCanCreateUsersAndDuplicateEmailConflicts() throws Exception {
+        String email = "newadv-" + UUID.randomUUID() + "@demo.in";
+        Map<String, Object> user = Map.of("fullName", "New Advocate", "email", email,
+                "password", "secret123", "role", "ADVOCATE");
+        perform(post("/api/v1/auth/users"), adminToken, user).andExpect(status().isOk());
+        perform(post("/api/v1/auth/users"), adminToken, user).andExpect(status().isConflict());
+    }
+
+    @Test
+    void assistantCannotScheduleOrRescheduleHearings() throws Exception {
+        UUID courtId = createCourt("Assistant Role Court");
+        UUID caseId = createCase(adminToken, courtId, LocalDate.now().plusDays(10), null);
+        Map<String, Object> schedule = new HashMap<>();
+        schedule.put("hearingDate", LocalDate.now().plusDays(11).toString());
+        schedule.put("hearingPurposeId", PURPOSE_APPEARANCE.toString());
+        perform(post("/api/v1/cases/" + caseId + "/hearings"), assistantToken, schedule)
+                .andExpect(status().isForbidden());
+
+        Map<String, Object> reschedule = Map.of("hearingDate", LocalDate.now().plusDays(12).toString(),
+                "reason", "court holiday");
+        // Hearing id must exist; use the hearing created with the case via the diary endpoint.
+        String diary = getJson("/api/v1/diary?date=" + LocalDate.now().plusDays(10), adminToken)
+                .getResponse().getContentAsString();
+        String hearingId = objectMapper.readTree(diary).get("items").get(0).get("hearingId").asText();
+        perform(post("/api/v1/hearings/" + hearingId + "/reschedule"), assistantToken, reschedule)
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyAdminChangesCaseStatusAndAdvocateEdsitsOnlyAssignedCases() throws Exception {
+        UUID courtId = createCourt("Role Matrix Court");
+        UUID assignedId = createCase(adminToken, courtId, null, advocateUserId);
+        UUID unassignedId = createCase(adminToken, courtId, null, null);
+
+        // ADVOCATE cannot reopen/dispose and cannot edit a case that is not assigned.
+        perform(patch("/api/v1/cases/" + assignedId + "/status"), advocateToken,
+                        Map.of("status", "DISPOSED", "remarks", "admin only"))
+                .andExpect(status().isForbidden());
+        Map<String, Object> edit = Map.of("remarks", "advocate attempt");
+        perform(put("/api/v1/cases/" + unassignedId), advocateToken, edit).andExpect(status().isForbidden());
+        perform(put("/api/v1/cases/" + assignedId), advocateToken, edit).andExpect(status().isOk());
+
+        // ASSISTANT may edit only permitted fields: remarks is permitted, case number is ignored.
+        Map<String, Object> assistantEdit = Map.of("remarks", "clerk update", "caseNumber", "HACKED-1");
+        perform(put("/api/v1/cases/" + unassignedId), assistantToken, assistantEdit).andExpect(status().isOk());
+        String detail = getJson("/api/v1/cases/" + unassignedId, adminToken).getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(detail).get("self").get("caseNumber").asText())
+                .doesNotStartWith("HACKED");
+
+        perform(patch("/api/v1/cases/" + unassignedId + "/status"), adminToken,
+                        Map.of("status", "DISPOSED", "remarks", "disposed by admin"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void advocateCaseListOnlyContainsAssignedCases() throws Exception {
+        UUID courtId = createCourt("Advocate Visibility Court");
+        UUID assignedId = createCase(adminToken, courtId, null, advocateUserId);
+        UUID otherId = createCase(adminToken, courtId, null, null);
+
+        String list = getJson("/api/v1/cases?size=200", advocateToken).getResponse().getContentAsString();
+        String assignedRef = objectMapper.readTree(getJson("/api/v1/cases/" + assignedId, adminToken)
+                .getResponse().getContentAsString()).get("self").get("internalRef").asText();
+        String otherRef = objectMapper.readTree(getJson("/api/v1/cases/" + otherId, adminToken)
+                .getResponse().getContentAsString()).get("self").get("internalRef").asText();
+        assertThat(list).contains(assignedRef);
+        assertThat(list).doesNotContain(otherRef);
+
+        // Admin and assistant see both.
+        String adminList = getJson("/api/v1/cases?size=200", adminToken).getResponse().getContentAsString();
+        assertThat(adminList).contains(assignedRef).contains(otherRef);
+    }
+}
