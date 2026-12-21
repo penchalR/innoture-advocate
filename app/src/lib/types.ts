@@ -23,6 +23,7 @@ export type TaskPriority = 'NORMAL' | 'HIGH' | 'URGENT';
 export type CasePriority = 'NORMAL' | 'HIGH' | 'URGENT';
 
 export interface AuthUser {
+  webAccess?: 'GRANTED' | 'REVOKED' | 'PENDING' | 'UNAVAILABLE' | 'MANUAL' | null;
   id: string;
   fullName: string;
   email: string;

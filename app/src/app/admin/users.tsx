@@ -17,7 +17,7 @@ import {
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
-import { useCreateUser, useUpdateUser, useUsers } from '@/lib/queries';
+import { useCreateUser, useSyncWebAccess, useUpdateUser, useUsers } from '@/lib/queries';
 import { isAdmin, useSession } from '@/lib/session';
 import type { AuthUser, Role } from '@/lib/types';
 
@@ -32,6 +32,17 @@ export default function UsersScreen() {
   const usersQuery = useUsers();
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
+  const syncAccess = useSyncWebAccess();
+  const [message, setMessage] = useState('');
+
+  function showAccess(account: AuthUser) {
+    const result = account.webAccess;
+    const detail = result === 'GRANTED' ? 'Google access granted. Allow a few minutes for it to take effect.'
+      : result === 'REVOKED' ? 'Direct Google access removed.'
+      : result === 'MANUAL' ? 'Google access requires manual setup.'
+      : 'Google access could not be confirmed. Check the account below and retry.';
+    setMessage(`${account.email} · ${detail}`);
+  }
 
   const [creating, setCreating] = useState(false);
   const [fullName, setFullName] = useState('');
@@ -49,9 +60,10 @@ export default function UsersScreen() {
     <Screen refresh={() => void usersQuery.refetch()}>
       <ThemedView style={styles.header}>
         <ThemedText type="title">Users</ThemedText>
-        <ThemedText type="muted">Office staff: advocates and assistants.</ThemedText>
+        <ThemedText type="muted">Active @innoture.co.in accounts get Google access to the development site automatically.</ThemedText>
       </ThemedView>
 
+      {message ? <ThemedText>{message}</ThemedText> : null}
       {usersQuery.isLoading ? <LoadingView label="Loading users…" /> : null}
       {usersQuery.isError ? (
         <ErrorView message={errorMessage(usersQuery.error)} onRetry={() => void usersQuery.refetch()} />
@@ -64,14 +76,36 @@ export default function UsersScreen() {
             <Badge label={item.role} tone={item.active === false ? 'danger' : 'navy'} />
           </View>
           <ThemedText type="muted">{item.email}</ThemedText>
+          {item.webAccess ? (
+            <ThemedText type="muted">
+              {item.webAccess === 'GRANTED' ? 'Google access granted'
+                : item.webAccess === 'REVOKED' ? 'Direct Google access removed'
+                : item.webAccess === 'MANUAL' ? 'Google access managed separately'
+                : item.webAccess === 'PENDING' ? 'Google access needs updating'
+                : 'Unable to verify Google access'}
+            </ThemedText>
+          ) : null}
+          {item.webAccess === 'PENDING' || item.webAccess === 'UNAVAILABLE' ? (
+            <ThemedButton title="Retry Google access" variant="secondary" small
+              disabled={syncAccess.isPending || updateUser.isPending}
+              onPress={async () => {
+                try {
+                  showAccess(await syncAccess.mutateAsync(item.id));
+                } catch (error) {
+                  setMessage(errorMessage(error));
+                }
+              }}
+            />
+          ) : null}
           <View style={styles.actions}>
             <ThemedButton
+              disabled={item.id === user?.id || updateUser.isPending || syncAccess.isPending}
               title={item.active === false ? 'Activate' : 'Deactivate'}
               variant="ghost"
               small
               onPress={async () => {
                 try {
-                  await updateUser.mutateAsync({ id: item.id, body: { active: item.active === false } });
+                  showAccess(await updateUser.mutateAsync({ id: item.id, body: { active: item.active === false } }));
                 } catch (error) {
                   Alert.alert('Update failed', errorMessage(error));
                 }
@@ -108,7 +142,7 @@ export default function UsersScreen() {
           <View style={styles.form}>
             <TextField label="Full name *" value={fullName} onChangeText={setFullName} />
             <TextField label="Email *" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
-            <TextField label="Password *" value={password} onChangeText={setPassword} autoCapitalize="none" />
+            <TextField label="Password *" secureTextEntry value={password} onChangeText={setPassword} autoCapitalize="none" />
             <SelectField label="Role" options={ROLE_OPTIONS} value={role} onChange={setRole} allowClear={false} />
             <ThemedButton
               title="Save user"
@@ -120,12 +154,13 @@ export default function UsersScreen() {
                   return;
                 }
                 try {
-                  await createUser.mutateAsync({
+                  const account = await createUser.mutateAsync({
                     fullName: fullName.trim(),
                     email: email.trim(),
                     password,
                     role,
                   });
+                  showAccess(account);
                   setCreating(false);
                   setFullName('');
                   setEmail('');

@@ -2,5 +2,7 @@ spring:
   flyway:
     enabled: true
 app:
+  iap:
+    enabled: false
   storage:
     local-dir: target/test-uploads

@@ -1,6 +1,7 @@
 package com.advocate.office.domain.auth;
 
 import com.advocate.office.common.AuthContext;
+import com.advocate.office.common.ApiException;
 import com.advocate.office.common.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     public record LoginRequest(@NotBlank String email, @NotBlank String password) {}
-    public record UserView(UUID id, String fullName, String email, String role, boolean active) {}
+    public record UserView(UUID id, String fullName, String email, String role, boolean active, WebAccess.Status webAccess) {}
     public record LoginResponse(String token, UserView user) {}
     public record CreateUserRequest(@NotBlank String fullName, @NotBlank @Email String email,
                                      @NotBlank String password, @NotBlank String role) {}
@@ -30,7 +31,10 @@ public class AuthController {
     private final AuthService authService;
     private final AuthContext authContext;
 
-    public AuthController(AuthService authService, AuthContext authContext) {
+    private final WebAccess webAccess;
+
+    public AuthController(AuthService authService, AuthContext authContext, WebAccess webAccess) {
+        this.webAccess = webAccess;
         this.authService = authService;
         this.authContext = authContext;
     }
@@ -38,7 +42,7 @@ public class AuthController {
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         AuthService.LoginResult result = authService.login(request.email(), request.password());
-        UserView view = new UserView(result.id(), result.fullName(), result.email(), result.role(), true);
+        UserView view = new UserView(result.id(), result.fullName(), result.email(), result.role(), true, null);
         return new LoginResponse(result.token(), view);
     }
 
@@ -48,33 +52,45 @@ public class AuthController {
         return authService.officeUsers(cu.officeId()).stream()
                 .filter(u -> u.getId().equals(cu.id()))
                 .findFirst()
-                .map(AuthController::view)
-                .orElse(new UserView(cu.id(), cu.email(), cu.email(), cu.role(), true));
+                .map(u -> view(u, null))
+                .orElse(new UserView(cu.id(), cu.email(), cu.email(), cu.role(), true, null));
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
     public List<UserView> users() {
-        return authService.officeUsers(authContext.currentUser().officeId()).stream()
-                .map(AuthController::view)
-                .toList();
+        List<User> users = authService.officeUsers(authContext.currentUser().officeId());
+        var status = webAccess.snapshot(users);
+        return users.stream().map(u -> view(u, status.apply(u))).toList();
     }
 
     @PostMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
     public UserView create(@Valid @RequestBody CreateUserRequest request) {
-        return view(authService.createUser(authContext.currentUser().officeId(),
-                request.fullName(), request.email(), request.password(), request.role()));
+        User created = authService.createUser(authContext.currentUser().officeId(),
+                request.fullName(), request.email(), request.password(), request.role());
+        return view(created, webAccess.sync(created));
     }
 
     @PatchMapping("/users/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public UserView patch(@PathVariable UUID id, @RequestBody PatchUserRequest request) {
-        return view(authService.patchUser(authContext.currentUser().officeId(), id,
-                request.active(), request.role()));
+        CurrentUser actor = authContext.currentUser();
+        if (actor.id().equals(id) && Boolean.FALSE.equals(request.active())) {
+            throw ApiException.badRequest("You cannot deactivate your own account");
+        }
+        User updated = authService.patchUser(actor.officeId(), id, request.active(), request.role());
+        return view(updated, request.active() == null ? null : webAccess.sync(updated));
     }
 
-    private static UserView view(User u) {
-        return new UserView(u.getId(), u.getFullName(), u.getEmail(), u.getRole(), Boolean.TRUE.equals(u.getActive()));
+    @PostMapping("/users/{id}/web-access")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserView sync(@PathVariable UUID id) {
+        User user = authService.officeUser(authContext.currentUser().officeId(), id);
+        return view(user, webAccess.sync(user));
+    }
+
+    private static UserView view(User u, WebAccess.Status access) {
+        return new UserView(u.getId(), u.getFullName(), u.getEmail(), u.getRole(), Boolean.TRUE.equals(u.getActive()), access);
     }
 }

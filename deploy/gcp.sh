@@ -109,13 +109,26 @@ secret ADMIN_EMAIL advocate-admin-email
 secret ADMIN_PASSWORD advocate-admin-password
 secret JWT_SECRET advocate-jwt
 
+access=(--allow-unauthenticated)
+settings=SPRING_PROFILES_ACTIVE=gcp,TZ=Asia/Kolkata
+if [[ $PROJECT_ID == innoture-advocate-dev ]]; then
+  [[ $region == asia-south1 ]] || { echo "Development IAP is scoped to asia-south1" >&2; exit 2; }
+  access=(--iap --no-allow-unauthenticated)
+  settings+=,APP_IAP_ENABLED=true
+fi
 cloud run deploy "$service" --source="$stage" --region="$region" --service-account="$account" \
   --execution-environment=gen2 --port=8080 --cpu=1 --memory=1Gi --min-instances=0 --max-instances=3 \
-  --concurrency=16 --allow-unauthenticated --set-env-vars=SPRING_PROFILES_ACTIVE=gcp,TZ=Asia/Kolkata \
+  --concurrency=16 "${access[@]}" --set-env-vars="$settings" \
   --set-secrets="$bindings" \
   --add-volume="name=documents,type=cloud-storage,bucket=${bucket#gs://},mount-options=uid=1000;gid=1000" \
   --add-volume-mount=volume=documents,mount-path=/documents
 url=$(cloud run services describe "$service" --region="$region" --format='value(status.url)')
-curl -fsS --retry 3 "$url/login" -o /dev/null
-[[ $(curl -sS -o /dev/null -w '%{http_code}' "$url/api/v1/auth/me") == 401 ]]
+if [[ $PROJECT_ID == innoture-advocate-dev ]]; then
+  redirect=$(curl -sS -H 'Accept: text/html' -o /dev/null -w '%{redirect_url}' "$url/login")
+  [[ $redirect == https://accounts.google.com/* || $redirect == https://iap.googleapis.com/* ]] ||
+    { echo "Check the IAP login redirect at $url/login" >&2; exit 1; }
+else
+  curl -fsS --retry 3 "$url/login" -o /dev/null
+  [[ $(curl -sS -o /dev/null -w '%{http_code}' "$url/api/v1/auth/me") == 401 ]]
+fi
 echo "Web app: $url   API: $url/api/v1"

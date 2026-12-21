@@ -22,6 +22,8 @@ server:
   address: 127.0.0.1
 
 app:
+  iap:
+    enabled: true
   jwt:
     secret: ${random.uuid}${random.uuid}
     ttl-minutes: 720

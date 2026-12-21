@@ -36,6 +36,11 @@ public class AuthService {
         return new LoginResult(token, user.getId(), user.getFullName(), user.getEmail(), user.getRole());
     }
 
+    public User officeUser(UUID officeId, UUID userId) {
+        return userRepository.findByOfficeIdAndId(officeId, userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+    }
+
     public List<User> officeUsers(UUID officeId) {
         return userRepository.findByOfficeIdOrderById(officeId);
     }
@@ -63,8 +68,7 @@ public class AuthService {
 
     @Transactional
     public User patchUser(UUID officeId, UUID userId, Boolean active, String role) {
-        User user = userRepository.findByOfficeIdAndId(officeId, userId)
-                .orElseThrow(() -> ApiException.notFound("User not found"));
+        User user = officeUser(officeId, userId);
         if (role != null) {
             if (!ROLES.contains(role)) {
                 throw ApiException.badRequest("role must be one of ADMIN, ADVOCATE, ASSISTANT");

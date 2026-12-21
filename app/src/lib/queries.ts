@@ -324,6 +324,14 @@ export function useCreateUser() {
   });
 }
 
+export function useSyncWebAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<AuthUser>(`/auth/users/${id}/web-access`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
 export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({

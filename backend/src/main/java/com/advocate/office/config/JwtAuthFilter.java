@@ -1,6 +1,7 @@
 package com.advocate.office.config;
 
 import com.advocate.office.common.CurrentUser;
+import com.advocate.office.domain.auth.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,7 +19,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
 
-    public JwtAuthFilter(JwtService jwtService) {
+    private final UserRepository users;
+
+    public JwtAuthFilter(JwtService jwtService, UserRepository users) {
+        this.users = users;
         this.jwtService = jwtService;
     }
 
@@ -29,6 +33,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             try {
                 CurrentUser user = jwtService.parse(header.substring(7));
+                var account = users.findByOfficeIdAndId(user.officeId(), user.id());
+                if (account.isEmpty() || !Boolean.TRUE.equals(account.get().getActive())
+                        || !user.role().equals(account.get().getRole())) {
+                    throw new IllegalStateException("Session no longer valid");
+                }
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                         user, null, List.of(() -> "ROLE_" + user.role()));
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

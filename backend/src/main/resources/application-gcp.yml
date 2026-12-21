@@ -16,6 +16,8 @@ springdoc:
   swagger-ui:
     enabled: false
 app:
+  iap:
+    enabled: false
   seed-demo: false
   jwt:
     secret: ${JWT_SECRET}

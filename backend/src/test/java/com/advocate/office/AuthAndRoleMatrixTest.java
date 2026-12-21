@@ -107,4 +107,16 @@ class AuthAndRoleMatrixTest extends AbstractApiTest {
         String adminList = getJson("/api/v1/cases?size=200", adminToken).getResponse().getContentAsString();
         assertThat(adminList).contains(assignedRef).contains(otherRef);
     }
+
+    @Test
+    void accessSyncIsAdminOnlyAndDeactivationInvalidatesTokens() throws Exception {
+        var staff = authService.createUser(OFFICE_ID, "Access test", UUID.randomUUID() + "@innoture.co.in",
+                "test-only", "ASSISTANT");
+        String token = login(staff.getEmail(), "test-only");
+        String uri = "/api/v1/auth/users/" + staff.getId();
+        perform(post(uri + "/web-access"), token, Map.of()).andExpect(status().isForbidden());
+        perform(post(uri + "/web-access"), adminToken, Map.of()).andExpect(status().isOk());
+        perform(patch(uri), adminToken, Map.of("active", false)).andExpect(status().isOk());
+        perform(post(uri + "/web-access"), token, Map.of()).andExpect(status().isUnauthorized());
+    }
 }

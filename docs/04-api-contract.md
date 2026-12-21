@@ -8,6 +8,8 @@ Base path `/api/v1`. All endpoints require `Authorization: Bearer <jwt>` except 
 - `GET /auth/users` (ADMIN) -> office users
 - `POST /auth/users` (ADMIN) `{ fullName, email, password, role }`
 - `PATCH /auth/users/{id}` (ADMIN) `{ active?, role? }`
+- `POST /auth/users/{id}/web-access` (ADMIN) reconciles the direct IAP grant with the stored account status. Takes no email or role input.
+- Admin user lists, creation, activation and access retries return `webAccess` with GRANTED, REVOKED, PENDING, UNAVAILABLE or MANUAL. The database change commits before IAP synchronization. Retry synchronization on the saved user if necessary.
 
 ## Reference data
 - `GET /reference` -> `{ caseTypes: [{id,name}], courts: [{id,name,location}], stages: [{id,name}], purposes: [{id,name}], advocates: [{id,fullName}] }`
