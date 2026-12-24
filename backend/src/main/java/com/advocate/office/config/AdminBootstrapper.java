@@ -31,10 +31,13 @@ public class AdminBootstrapper implements ApplicationRunner {
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-    public AdminBootstrapper(UserRepository users, PasswordEncoder encoder) {
+    public AdminBootstrapper(UserRepository users, PasswordEncoder encoder,
+                             org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.users = users;
         this.encoder = encoder;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -43,10 +46,16 @@ public class AdminBootstrapper implements ApplicationRunner {
                         || u.getPasswordHash() == null || u.getPasswordHash().length() < 20)
                 .ifPresent(u -> {
                     User admin = u;
+                    String hashed = encoder.encode(password);
                     admin.setEmail(email);
-                    admin.setPasswordHash(encoder.encode(password));
+                    admin.setPasswordHash(hashed);
                     admin.setUpdatedAt(LocalDateTime.now());
                     users.save(admin);
+                    jdbc.update("""
+                            UPDATE user_identities
+                               SET email = lower(?), password_hash = ?, updated_at = now()
+                             WHERE id = (SELECT identity_id FROM office_memberships WHERE legacy_user_id = ?)
+                            """, email, hashed, ADMIN_ID);
                     log.info("Bootstrap admin password hash installed");
                 });
     }

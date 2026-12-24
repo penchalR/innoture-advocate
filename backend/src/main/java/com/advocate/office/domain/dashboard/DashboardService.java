@@ -1,5 +1,6 @@
 package com.advocate.office.domain.dashboard;
 
+import com.advocate.office.common.BusinessClock;
 import com.advocate.office.domain.auth.User;
 import com.advocate.office.domain.auth.UserRepository;
 import com.advocate.office.domain.casemgmt.CaseEntity;
@@ -50,7 +51,7 @@ public class DashboardService {
                             List<CourtCount> courtWiseToday, List<AdvocateWorkload> advocateWorkload) {}
 
     public Dashboard dashboard(UUID officeId) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = BusinessClock.today();
         LocalDate tomorrow = today.plusDays(1);
         LocalDate weekEnd = today.plusDays(6);
 
@@ -70,31 +71,43 @@ public class DashboardService {
         long disposedThisMonth = cases.countByOfficeIdAndStatusAndUpdatedAtGreaterThanEqual(
                 officeId, "DISPOSED", YearMonth.now().atDay(1).atStartOfDay());
 
+        List<Hearing> todayHearingsList = hearings.findByOfficeIdAndHearingDateOrderByHearingTimeAsc(officeId, today);
+        List<Hearing> upcoming = hearings.findByOfficeIdAndHearingDateGreaterThanEqualAndStatusOrderByHearingDateAsc(
+                officeId, today, "SCHEDULED");
+        java.util.Set<UUID> allCaseIds = new java.util.HashSet<>();
+        for (Hearing h : todayHearingsList) {
+            allCaseIds.add(h.getCaseId());
+        }
+        for (Hearing h : upcoming) {
+            allCaseIds.add(h.getCaseId());
+        }
+        Map<UUID, CaseEntity> caseById = new LinkedHashMap<>();
+        if (!allCaseIds.isEmpty()) {
+            for (CaseEntity entity : cases.findByOfficeIdAndIdIn(officeId, new ArrayList<>(allCaseIds))) {
+                caseById.put(entity.getId(), entity);
+            }
+        }
+
         Map<String, Long> courtCounts = new LinkedHashMap<>();
-        Map<UUID, CaseEntity> todayCases = new LinkedHashMap<>();
-        for (Hearing hearing : hearings.findByOfficeIdAndHearingDateOrderByHearingTimeAsc(officeId, today)) {
-            cases.findByOfficeIdAndId(officeId, hearing.getCaseId()).ifPresent(entity -> {
-                todayCases.put(entity.getId(), entity);
+        for (Hearing hearing : todayHearingsList) {
+            CaseEntity entity = caseById.get(hearing.getCaseId());
+            if (entity != null) {
                 String court = entity.getCourtId() == null
                         ? "Unknown court"
                         : reference.courtName(officeId, entity.getCourtId());
                 courtCounts.merge(court == null ? "Unknown court" : court, 1L, Long::sum);
-            });
+            }
         }
         List<CourtCount> courtWiseToday = courtCounts.entrySet().stream()
                 .map(e -> new CourtCount(e.getKey(), e.getValue())).toList();
 
-        List<Hearing> upcoming = hearings.findByOfficeIdAndHearingDateGreaterThanEqualAndStatusOrderByHearingDateAsc(
-                officeId, today, "SCHEDULED");
         List<AdvocateWorkload> workload = new ArrayList<>();
         for (User advocate : users.findByOfficeIdAndRoleInAndActiveTrueOrderById(
                 officeId, List.of("ADMIN", "ADVOCATE"))) {
             long active = cases.findByOfficeIdAndAssignedAdvocateIdAndArchivedFalse(officeId, advocate.getId())
                     .stream().filter(c -> "ACTIVE".equals(c.getStatus())).count();
             long upcomingHearings = upcoming.stream().filter(h -> {
-                CaseEntity entity = todayCases.containsKey(h.getCaseId())
-                        ? todayCases.get(h.getCaseId())
-                        : cases.findByOfficeIdAndId(officeId, h.getCaseId()).orElse(null);
+                CaseEntity entity = caseById.get(h.getCaseId());
                 return entity != null && advocate.getId().equals(entity.getAssignedAdvocateId());
             }).count();
             workload.add(new AdvocateWorkload(advocate.getFullName(), active, upcomingHearings));

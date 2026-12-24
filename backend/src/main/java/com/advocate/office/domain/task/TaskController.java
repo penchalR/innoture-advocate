@@ -7,6 +7,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -25,7 +28,9 @@ public class TaskController {
     public record CreateTaskRequest(UUID caseId, @NotBlank String title, UUID assignedToId,
                                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
                                     String priority) {}
-    public record PatchTaskRequest(String status, String completionRemarks) {}
+    public record PatchTaskRequest(String status, String completionRemarks, String title,
+                                   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueDate,
+                                   String priority, UUID assignedToId, UUID caseId) {}
 
     private final TaskService taskService;
     private final AuthContext authContext;
@@ -39,21 +44,28 @@ public class TaskController {
     public List<TaskView> list(@RequestParam(required = false) String status,
                                @RequestParam(required = false, defaultValue = "false") boolean overdue,
                                @RequestParam(required = false) UUID caseId) {
-        UUID officeId = authContext.currentUser().officeId();
-        return taskService.list(officeId, status, overdue, caseId).stream().map(TaskController::view).toList();
+        return taskService.list(authContext.currentUser(), status, overdue, caseId).stream()
+                .map(TaskController::view).toList();
     }
 
     @PostMapping
     public TaskView create(@Valid @RequestBody CreateTaskRequest request) {
-        var cu = authContext.currentUser();
-        return view(taskService.create(cu.officeId(), request.caseId(), request.title(),
-                request.assignedToId(), request.dueDate(), request.priority(), cu.id()));
+        return view(taskService.create(authContext.currentUser(), request.caseId(), request.title(),
+                request.assignedToId(), request.dueDate(), request.priority()));
     }
 
     @PatchMapping("/{id}")
     public TaskView patch(@PathVariable UUID id, @RequestBody PatchTaskRequest request) {
-        var cu = authContext.currentUser();
-        return view(taskService.patch(cu.officeId(), id, request.status(), request.completionRemarks(), cu.id()));
+        return view(taskService.update(authContext.currentUser(), id, request.status(),
+                request.completionRemarks(), request.title(), request.dueDate(), request.priority(),
+                request.assignedToId(), request.assignedToId() != null,
+                request.caseId(), request.caseId() != null));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id) {
+        taskService.delete(authContext.currentUser(), id);
     }
 
     private static TaskView view(Task t) {

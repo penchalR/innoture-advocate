@@ -1,21 +1,19 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { ThemedButton } from '@/components/themed-touchable';
 import {
   Badge,
-  Card,
   ErrorView,
   KeyValue,
   LoadingView,
   Screen,
-  SectionTitle,
+  SelectField,
   TextField,
 } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
 import { formatFriendly } from '@/lib/date';
 import {
@@ -23,28 +21,44 @@ import {
   useCaseHistory,
   useCreateNote,
   useNotes,
+  useReference,
+  useScheduleHearing,
   useUpdateCaseStatus,
 } from '@/lib/queries';
 import { isAdmin, useSession } from '@/lib/session';
 import { CASE_STATUS_OPTIONS, type CaseStatus } from '@/lib/types';
 
 export default function CaseDetailScreen() {
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 980;
   const { id } = useLocalSearchParams<{ id: string }>();
   const caseId = id ?? '';
+
   const caseQuery = useCase(caseId);
   const historyQuery = useCaseHistory(caseId);
   const notesQuery = useNotes(caseId);
+  const reference = useReference();
   const createNote = useCreateNote(caseId);
   const updateStatus = useUpdateCaseStatus(caseId);
+  const scheduleHearing = useScheduleHearing(caseId);
   const user = useSession((state) => state.user);
+  const canSchedule = user?.role === 'ADMIN' || user?.role === 'ADVOCATE';
 
   const [noteText, setNoteText] = useState('');
+  const [statusChoice, setStatusChoice] = useState<string>('ACTIVE');
   const [statusRemarks, setStatusRemarks] = useState('');
-  const [statusChoice, setStatusChoice] = useState<CaseStatus>('DISPOSED');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [statusError, setStatusError] = useState('');
 
-  if (caseQuery.isLoading) {
-    return <LoadingView label="Loading case…" />;
-  }
+  const [scheduling, setScheduling] = useState(false);
+  const [hearingDate, setHearingDate] = useState('');
+  const [hearingPurposeId, setHearingPurposeId] = useState('');
+  const [hearingTime, setHearingTime] = useState('');
+  const [courtHall, setCourtHall] = useState('');
+  const [causeListNo, setCauseListNo] = useState('');
+  const [scheduleError, setScheduleError] = useState('');
+
+  if (caseQuery.isLoading) return <LoadingView label="Loading case record…" />;
   if (caseQuery.isError || !caseQuery.data) {
     return <ErrorView message={errorMessage(caseQuery.error)} onRetry={() => void caseQuery.refetch()} />;
   }
@@ -52,210 +66,468 @@ export default function CaseDetailScreen() {
   const record = caseQuery.data;
   const history = Array.isArray(historyQuery.data) ? historyQuery.data : [];
   const notes = Array.isArray(notesQuery.data) ? notesQuery.data : [];
+  const purposeOptions = (reference.data?.purposes ?? []).map((item) => ({ value: item.id, label: item.name }));
 
-  const changeStatus = async (status: CaseStatus) => {
+  const applyStatus = async () => {
+    setStatusError('');
+    setStatusMsg('');
     try {
-      await updateStatus.mutateAsync({ status, remarks: statusRemarks.trim() || undefined });
-      Alert.alert('Status updated', `Case marked ${status}.`);
+      await updateStatus.mutateAsync({
+        status: statusChoice as CaseStatus,
+        remarks: statusRemarks.trim() || undefined,
+      });
+      setStatusMsg(`Case status updated to ${statusChoice}.`);
       setStatusRemarks('');
     } catch (error) {
-      Alert.alert('Status change failed', errorMessage(error));
+      setStatusError(errorMessage(error));
+    }
+  };
+
+  const submitHearing = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hearingDate.trim())) {
+      setScheduleError('Enter a valid hearing date (YYYY-MM-DD).');
+      return;
+    }
+    setScheduleError('');
+    try {
+      await scheduleHearing.mutateAsync({
+        hearingDate: hearingDate.trim(),
+        hearingPurposeId: hearingPurposeId || undefined,
+        hearingTime: hearingTime.trim() || undefined,
+        courtHall: courtHall.trim() || undefined,
+        causeListNo: causeListNo.trim() || undefined,
+      });
+      setHearingDate('');
+      setHearingPurposeId('');
+      setHearingTime('');
+      setCourtHall('');
+      setCauseListNo('');
+      setScheduling(false);
+    } catch (error) {
+      setScheduleError(errorMessage(error));
     }
   };
 
   return (
-    <Screen refresh={() => {
-      void caseQuery.refetch();
-      void historyQuery.refetch();
-      void notesQuery.refetch();
-    }}>
-      <ThemedView style={styles.header}>
-        <ThemedText type="title">{record.caseNumber}</ThemedText>
-        <ThemedText type="muted">{record.title ?? ''}</ThemedText>
-        <View style={styles.badgeRow}>
-          <Badge label={record.status ?? 'ACTIVE'} tone={record.status === 'DISPOSED' ? 'success' : 'navy'} />
-          {record.stageName ? <Badge label={record.stageName} tone="gold" /> : null}
-          {record.priority ? <Badge label={`Priority ${record.priority}`} tone="neutral" /> : null}
+    <Screen
+      wide
+      refresh={() => {
+        void caseQuery.refetch();
+        void historyQuery.refetch();
+        void notesQuery.refetch();
+      }}
+    >
+      {/* Dossier header */}
+      <View style={styles.dossierHeader}>
+        <View style={styles.headerTop}>
+          <ThemedButton
+            title="← Cases"
+            variant="ghost"
+            small
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/cases'))}
+          />
+          <View style={styles.headerActions}>
+            <ThemedButton title="Edit case" variant="secondary" small onPress={() => router.push(`/case/${caseId}/edit`)} />
+            <ThemedButton title="Documents" variant="secondary" small onPress={() => router.push(`/case/${caseId}/documents`)} />
+            <ThemedButton title="Drafting & Summary" variant="gold" small onPress={() => router.push(`/case/${caseId}/ai`)} />
+          </View>
         </View>
-      </ThemedView>
 
-      <View style={styles.actions}>
-        <ThemedButton title="Edit case" variant="secondary" small onPress={() => router.push(`/case/${caseId}/edit`)} />
-        {isAdmin(user) ? <ThemedButton title="New task" variant="ghost" small onPress={() => router.push('/tasks')} /> : null}
+        <View style={styles.titleBlock}>
+          <View style={styles.metaLine}>
+            <ThemedText style={styles.monoRef}>{record.internalRef ?? 'CASE'}</ThemedText>
+            {record.cnrNumber ? <ThemedText style={styles.monoMuted}>CNR {record.cnrNumber}</ThemedText> : null}
+          </View>
+          <ThemedText type="title">{record.caseNumber}</ThemedText>
+          {record.title ? <ThemedText style={styles.caseTitle}>{record.title}</ThemedText> : null}
+          <View style={styles.badgeRow}>
+            <Badge label={record.status ?? 'ACTIVE'} tone={record.status === 'DISPOSED' ? 'success' : 'gold'} />
+            {record.stageName ? <Badge label={record.stageName} tone="navy" /> : null}
+            {record.priority ? <Badge label={`Priority: ${record.priority}`} tone="neutral" /> : null}
+          </View>
+        </View>
       </View>
 
-      <SectionTitle>Overview</SectionTitle>
-      <Card>
-        <KeyValue label="Internal reference" value={record.internalRef} />
-        <KeyValue label="CNR number" value={record.cnrNumber} />
-        <KeyValue label="Court" value={record.courtName ?? record.courtId} />
-        <KeyValue label="Court hall / judge" value={[record.courtHall, record.judgeName].filter(Boolean).join(' · ') || null} />
-        <KeyValue label="Filing date" value={formatFriendly(record.filingDate)} />
-        <KeyValue label="Registration date" value={formatFriendly(record.registrationDate)} />
-        <KeyValue label="Assigned advocate" value={record.assignedAdvocateName ?? record.assignedAdvocateId} />
-        <KeyValue label="Previous hearing" value={formatFriendly(record.previousHearingDate)} />
-        <KeyValue label="Next hearing" value={formatFriendly(record.nextHearingDate)} />
-        <KeyValue label="Representing" value={record.representingParty} />
-        <KeyValue label="Opposite party" value={record.oppositeParty} />
-        <KeyValue label="Opposite advocate" value={record.oppositeAdvocate} />
-        <KeyValue label="Remarks" value={record.remarks} />
-      </Card>
-
-      <SectionTitle>Client</SectionTitle>
-      <Card>
-        {record.clientId ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push(`/client/${record.clientId}`)}>
-            <ThemedText style={styles.link}>{record.clientName ?? record.clientId}</ThemedText>
-            {record.clientMobile ? <ThemedText type="muted">{record.clientMobile}</ThemedText> : null}
-          </Pressable>
-        ) : (
-          <ThemedText type="muted">No client linked to this case.</ThemedText>
-        )}
-      </Card>
-
-      <SectionTitle>Hearings</SectionTitle>
-      <Card>
-        {(record.hearings ?? []).map((hearing) => (
-          <View key={hearing.id} style={styles.hearingRow}>
-            <ThemedText>{formatFriendly(hearing.hearingDate)}</ThemedText>
-            <Badge label={String(hearing.hearingStatus ?? 'SCHEDULED')} tone={hearing.hearingStatus === 'COMPLETED' ? 'success' : 'navy'} />
+      {/* 2-Column Legal Dossier */}
+      <View style={[styles.columns, isDesktop ? styles.columnsDesktop : null]}>
+        {/* Main Column */}
+        <View style={[styles.colMain, isDesktop ? { flex: 1.45 } : null]}>
+          {/* Overview grid */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Matter overview</ThemedText>
+            </View>
+            <View style={styles.kvGrid}>
+              <View style={styles.kvCell}><KeyValue label="Court" value={record.courtName} /></View>
+              <View style={styles.kvCell}>
+                <KeyValue
+                  label="Hall / Judge"
+                  value={[record.courtHall, record.judgeName].filter(Boolean).join(' · ') || null}
+                />
+              </View>
+              <View style={styles.kvCell}><KeyValue label="Case type" value={record.caseTypeName} /></View>
+              <View style={styles.kvCell}><KeyValue label="Assigned advocate" value={record.assignedAdvocateName ?? record.assignedAdvocate} /></View>
+              <View style={styles.kvCell}><KeyValue label="Filing date" value={formatFriendly(record.filingDate)} /></View>
+              <View style={styles.kvCell}><KeyValue label="Registration date" value={formatFriendly(record.registrationDate)} /></View>
+              <View style={styles.kvCell}><KeyValue label="Previous hearing" value={formatFriendly(record.previousHearingDate)} /></View>
+              <View style={styles.kvCell}><KeyValue label="Next hearing" value={formatFriendly(record.nextHearingDate)} /></View>
+              <View style={styles.kvCell}><KeyValue label="Representing party" value={record.representingParty} /></View>
+              <View style={styles.kvCell}><KeyValue label="Opposite party" value={record.oppositeParty} /></View>
+              <View style={styles.kvCell}><KeyValue label="Opposite advocate" value={record.oppositeAdvocate} /></View>
+              {record.remarks ? <View style={styles.kvFull}><KeyValue label="Remarks" value={record.remarks} /></View> : null}
+            </View>
           </View>
-        ))}
-        {(record.hearings ?? []).length === 0 ? (
-          <ThemedText type="muted">No hearings scheduled yet.</ThemedText>
-        ) : null}
-      </Card>
 
-      {record.latestProceedings ? (
-        <>
-          <SectionTitle>Latest proceedings</SectionTitle>
-          <Card>
-            <KeyValue label="Recorded" value={formatFriendly(record.latestProceedings.recordedAt ?? record.latestProceedings.hearingDate)} />
-            <KeyValue label="Outcome" value={String(record.latestProceedings.outcome ?? '—')} />
-            <KeyValue label="Proceedings" value={record.latestProceedings.proceedings} />
-            <KeyValue label="Next hearing" value={formatFriendly(record.latestProceedings.nextHearingDate)} />
-          </Card>
-        </>
-      ) : null}
-
-      <SectionTitle>Proceedings history</SectionTitle>
-      <Card>
-        {history.map((entry, index) => (
-          <View key={`${entry.hearingId ?? index}-${index}`} style={styles.historyRow}>
-            <ThemedText type="cardTitle">{formatFriendly(entry.hearingDate)}</ThemedText>
-            <Badge label={String(entry.outcome ?? '—')} tone="neutral" />
-            {entry.proceedings ? <ThemedText type="small">{entry.proceedings}</ThemedText> : null}
-            {entry.nextHearingDate ? (
-              <ThemedText type="muted">Next date set: {formatFriendly(entry.nextHearingDate)}</ThemedText>
-            ) : null}
-            {entry.stageName ? <ThemedText type="muted">Stage: {entry.stageName}</ThemedText> : null}
-          </View>
-        ))}
-        {history.length === 0 ? <ThemedText type="muted">No recorded proceedings yet.</ThemedText> : null}
-      </Card>
-
-      <SectionTitle>Tasks</SectionTitle>
-      <Card>
-        {(record.tasks ?? []).map((task) => (
-          <View key={task.id} style={styles.hearingRow}>
-            <ThemedText>{task.title}</ThemedText>
-            <Badge label={String(task.status ?? 'OPEN')} tone={task.status === 'DONE' ? 'success' : 'neutral'} />
-          </View>
-        ))}
-        {(record.tasks ?? []).length === 0 ? (
-          <ThemedText type="muted">No tasks linked to this case.</ThemedText>
-        ) : null}
-      </Card>
-
-      <SectionTitle>Documents</SectionTitle>
-      <Card>
-        {(record.documents ?? []).map((document) => (
-          <View key={document.id} style={styles.hearingRow}>
-            <ThemedText>{document.fileName ?? document.docType ?? document.id}</ThemedText>
-            <ThemedText type="muted">{document.docType ?? ''}</ThemedText>
-          </View>
-        ))}
-        {(record.documents ?? []).length === 0 ? (
-          <ThemedText type="muted">No documents uploaded.</ThemedText>
-        ) : null}
-        <ThemedButton
-          title="Upload document"
-          variant="gold"
-          small
-          onPress={() => router.push(`/case/${caseId}/documents`)}
-        />
-      </Card>
-
-      <SectionTitle>Notes</SectionTitle>
-      <Card>
-        {notes.map((note, index) => (
-          <View key={note.id ?? `note-${index}`} style={styles.historyRow}>
-            <ThemedText type="small">{note.note}</ThemedText>
-            <ThemedText type="muted">
-              {'Staff'}
-              {note.createdAt ? ` · ${formatFriendly(note.createdAt)}` : ''}
-            </ThemedText>
-          </View>
-        ))}
-        {notes.length === 0 ? <ThemedText type="muted">No notes yet.</ThemedText> : null}
-        <TextField label="Add note" value={noteText} onChangeText={setNoteText} multiline />
-        <ThemedButton
-          title="Save note"
-          variant="secondary"
-          small
-          onPress={async () => {
-            const text = noteText.trim();
-            if (!text) {
-              return;
-            }
-            try {
-              await createNote.mutateAsync(text);
-              setNoteText('');
-            } catch (error) {
-              Alert.alert('Could not save note', errorMessage(error));
-            }
-          }}
-        />
-      </Card>
-
-      {isAdmin(user) ? (
-        <>
-          <SectionTitle>Status actions (admin)</SectionTitle>
-          <Card>
-            {CASE_STATUS_OPTIONS.map((option) => (
-              <View key={option.value} style={styles.statusRow}>
-                <ThemedText>{option.label}</ThemedText>
+          {/* Hearings & Inline Schedule */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Hearings ({(record.hearings ?? []).length})</ThemedText>
+              {canSchedule ? (
                 <ThemedButton
-                  title="Apply"
-                  variant={option.value === 'DISPOSED' ? 'danger' : 'ghost'}
+                  title={scheduling ? 'Close' : '+ Schedule hearing'}
+                  variant="secondary"
                   small
-                  onPress={() => {
-                    setStatusChoice(option.value);
-                    void changeStatus(option.value);
+                  onPress={() => setScheduling((v) => !v)}
+                />
+              ) : null}
+            </View>
+
+            {scheduling ? (
+              <View style={styles.inlineForm}>
+                <View style={isDesktop ? styles.formRow : styles.formCol}>
+                  <View style={styles.flexOne}>
+                    <TextField label="Hearing date *" value={hearingDate} onChangeText={setHearingDate} placeholder="YYYY-MM-DD" />
+                  </View>
+                  <View style={styles.flexOne}>
+                    <SelectField label="Purpose" options={purposeOptions} value={hearingPurposeId} onChange={setHearingPurposeId} />
+                  </View>
+                </View>
+                <View style={isDesktop ? styles.formRow : styles.formCol}>
+                  <View style={styles.flexOne}>
+                    <TextField label="Time" value={hearingTime} onChangeText={setHearingTime} placeholder="e.g. 10:30 AM" />
+                  </View>
+                  <View style={styles.flexOne}>
+                    <TextField label="Court hall" value={courtHall} onChangeText={setCourtHall} placeholder={record.courtHall ?? 'Hall'} />
+                  </View>
+                  <View style={styles.flexOne}>
+                    <TextField label="Cause list #" value={causeListNo} onChangeText={setCauseListNo} placeholder="e.g. 14" />
+                  </View>
+                </View>
+                {scheduleError ? <ThemedText style={styles.errorText}>{scheduleError}</ThemedText> : null}
+                <View style={styles.formEnd}>
+                  <ThemedButton
+                    title={scheduleHearing.isPending ? 'Scheduling…' : 'Save hearing'}
+                    variant="primary"
+                    small
+                    disabled={scheduleHearing.isPending}
+                    onPress={() => void submitHearing()}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {(record.hearings ?? []).length === 0 ? (
+              <View style={styles.pad}><ThemedText type="muted">No hearings scheduled yet.</ThemedText></View>
+            ) : (
+              (record.hearings ?? []).map((hearing) => (
+                <Pressable
+                  key={hearing.id}
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/hearing/[id]',
+                      params: {
+                        id: hearing.id,
+                        caseId,
+                        caseNumber: record.caseNumber,
+                        caseTitle: record.title ?? '',
+                        hearingDate: hearing.hearingDate,
+                        hearingStatus: String(hearing.hearingStatus ?? 'SCHEDULED'),
+                      },
+                    })
+                  }
+                  style={({ pressed }) => [styles.listRow, pressed ? styles.rowHover : null]}
+                >
+                  <View style={styles.rowMain}>
+                    <ThemedText style={styles.dateMono}>{formatFriendly(hearing.hearingDate)}</ThemedText>
+                    <ThemedText type="muted">
+                      {[hearing.purposeName, hearing.hearingTime, hearing.courtHall ? `Hall ${hearing.courtHall}` : null, hearing.causeListNo ? `List #${hearing.causeListNo}` : null]
+                        .filter(Boolean)
+                        .join(' · ') || 'Scheduled listing'}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <Badge
+                      label={String(hearing.hearingStatus ?? 'SCHEDULED')}
+                      tone={hearing.hearingStatus === 'COMPLETED' ? 'success' : 'navy'}
+                    />
+                    <ThemedText style={styles.rowArrow}>→</ThemedText>
+                  </View>
+                </Pressable>
+              ))
+            )}
+          </View>
+
+          {/* Proceedings history */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Proceedings history ({history.length})</ThemedText>
+            </View>
+            {history.length === 0 ? (
+              <View style={styles.pad}><ThemedText type="muted">No recorded proceedings yet.</ThemedText></View>
+            ) : (
+              history.map((entry, index) => (
+                <View key={`${entry.hearingId ?? index}-${index}`} style={styles.historyItem}>
+                  <View style={styles.historyHead}>
+                    <ThemedText style={styles.dateMono}>{formatFriendly(entry.hearingDate)}</ThemedText>
+                    <Badge label={String(entry.outcome ?? 'RECORDED')} tone="neutral" />
+                  </View>
+                  {entry.proceedings ? <ThemedText type="small">{entry.proceedings}</ThemedText> : null}
+                  <ThemedText type="muted">
+                    {[
+                      entry.nextHearingDate ? `Next date: ${formatFriendly(entry.nextHearingDate)}` : null,
+                      entry.stageName ? `Stage: ${entry.stageName}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </ThemedText>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+
+        {/* Side Column */}
+        <View style={[styles.colSide, isDesktop ? { flex: 1 } : null]}>
+          {/* Client */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Client</ThemedText>
+            </View>
+            <View style={styles.pad}>
+              {record.clientId ? (
+                <Pressable accessibilityRole="button" onPress={() => router.push(`/client/${record.clientId}`)} style={styles.clientBlock}>
+                  <ThemedText style={styles.clientLink}>{record.clientName ?? 'Open client record'}</ThemedText>
+                  {record.clientMobile ? <ThemedText type="muted">{record.clientMobile}</ThemedText> : null}
+                </Pressable>
+              ) : (
+                <ThemedText type="muted">No client linked. Edit the case to attach a client.</ThemedText>
+              )}
+            </View>
+          </View>
+
+          {/* Documents */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Documents ({(record.documents ?? []).length})</ThemedText>
+              <Pressable accessibilityRole="button" onPress={() => router.push(`/case/${caseId}/documents`)}>
+                <ThemedText style={styles.sheetLink}>Manage →</ThemedText>
+              </Pressable>
+            </View>
+            {(record.documents ?? []).length === 0 ? (
+              <View style={styles.pad}><ThemedText type="muted">No documents uploaded.</ThemedText></View>
+            ) : (
+              (record.documents ?? []).map((doc) => (
+                <Pressable
+                  key={doc.id}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/case/${caseId}/documents`)}
+                  style={({ pressed }) => [styles.listRow, pressed ? styles.rowHover : null]}
+                >
+                  <View style={styles.rowMain}>
+                    <ThemedText numberOfLines={1} style={styles.itemTitle}>{doc.fileName ?? doc.id}</ThemedText>
+                    <ThemedText type="muted">
+                      {doc.docType ?? 'OTHER'} · v{doc.versionNumber ?? 1}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.docBadges}>
+                    {doc.extractionStatus === 'EXTRACTED' ? <Badge label="Extracted" tone="success" /> : null}
+                    {doc.scanStatus === 'INFECTED' ? <Badge label="Blocked" tone="danger" /> : null}
+                  </View>
+                </Pressable>
+              ))
+            )}
+          </View>
+
+          {/* Linked tasks */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Tasks ({(record.tasks ?? []).length})</ThemedText>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/tasks')}>
+                <ThemedText style={styles.sheetLink}>Open tasks →</ThemedText>
+              </Pressable>
+            </View>
+            {(record.tasks ?? []).length === 0 ? (
+              <View style={styles.pad}><ThemedText type="muted">No tasks linked to this case.</ThemedText></View>
+            ) : (
+              (record.tasks ?? []).map((task) => (
+                <View key={task.id} style={styles.listRow}>
+                  <View style={styles.rowMain}>
+                    <ThemedText style={styles.itemTitle}>{task.title}</ThemedText>
+                    {task.dueDate ? <ThemedText type="muted">Due {formatFriendly(task.dueDate)}</ThemedText> : null}
+                  </View>
+                  <Badge label={String(task.status ?? 'OPEN')} tone={task.status === 'DONE' ? 'success' : 'neutral'} />
+                </View>
+              ))
+            )}
+          </View>
+
+          {/* Case notes */}
+          <View style={styles.sheet}>
+            <View style={styles.sheetHead}>
+              <ThemedText type="section">Internal notes ({notes.length})</ThemedText>
+            </View>
+            {notes.map((note, index) => (
+              <View key={note.id ?? `note-${index}`} style={styles.historyItem}>
+                <ThemedText type="small">{note.note}</ThemedText>
+                {note.createdAt ? <ThemedText type="muted">{formatFriendly(note.createdAt)}</ThemedText> : null}
+              </View>
+            ))}
+            <View style={styles.pad}>
+              <TextField label="Add note" value={noteText} onChangeText={setNoteText} multiline placeholder="Chambers note or instruction…" />
+              <View style={styles.formEnd}>
+                <ThemedButton
+                  title={createNote.isPending ? 'Saving…' : 'Save note'}
+                  variant="secondary"
+                  small
+                  disabled={!noteText.trim() || createNote.isPending}
+                  onPress={async () => {
+                    const text = noteText.trim();
+                    if (!text) return;
+                    await createNote.mutateAsync(text);
+                    setNoteText('');
                   }}
                 />
               </View>
-            ))}
-            <TextField
-              label="Status remarks"
-              value={statusRemarks}
-              onChangeText={setStatusRemarks}
-              multiline
-              hint={`Applied to the next status change. Selected: ${statusChoice}`}
-            />
-          </Card>
-        </>
-      ) : null}
+            </View>
+          </View>
+
+          {/* Admin status change */}
+          {isAdmin(user) ? (
+            <View style={styles.sheet}>
+              <View style={styles.sheetHead}>
+                <ThemedText type="section">Case status</ThemedText>
+              </View>
+              <View style={[styles.pad, { gap: Spacing.m }]}>
+                <SelectField
+                  label="New status"
+                  options={CASE_STATUS_OPTIONS}
+                  value={statusChoice}
+                  onChange={setStatusChoice}
+                  allowClear={false}
+                />
+                <TextField label="Remarks (optional)" value={statusRemarks} onChangeText={setStatusRemarks} multiline />
+                {statusError ? <ThemedText style={styles.errorText}>{statusError}</ThemedText> : null}
+                {statusMsg ? <ThemedText style={styles.successText}>{statusMsg}</ThemedText> : null}
+                <View style={styles.formEnd}>
+                  <ThemedButton
+                    title={updateStatus.isPending ? 'Updating…' : 'Update status'}
+                    variant="primary"
+                    small
+                    disabled={updateStatus.isPending}
+                    onPress={() => void applyStatus()}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { gap: Spacing.xs },
-  badgeRow: { flexDirection: 'row', gap: Spacing.s, flexWrap: 'wrap' },
-  actions: { flexDirection: 'row', gap: Spacing.m, flexWrap: 'wrap' },
-  link: { color: '#0f2a5c', fontWeight: '600', textDecorationLine: 'underline' },
-  hearingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.s, paddingVertical: Spacing.xs },
-  historyRow: { gap: 2, paddingVertical: Spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#dfe4ee' },
-  statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: Spacing.xs },
+  dossierHeader: {
+    gap: Spacing.m,
+    paddingBottom: Spacing.l,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.border,
+  },
+  headerTop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.s,
+  },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.s },
+  titleBlock: { gap: 4 },
+  metaLine: { flexDirection: 'row', gap: Spacing.m, alignItems: 'center', flexWrap: 'wrap' },
+  monoRef: { fontFamily: Fonts.mono, fontSize: 11.5, fontWeight: '600', color: Workspace.brass, letterSpacing: 0.6 },
+  monoMuted: { fontFamily: Fonts.mono, fontSize: 11.5, color: Workspace.inkMuted },
+  caseTitle: { fontSize: 16, color: Workspace.inkBody, lineHeight: 22 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.s, paddingTop: 4 },
+  columns: { gap: Spacing.l },
+  columnsDesktop: { flexDirection: 'row', alignItems: 'flex-start' },
+  colMain: { gap: Spacing.l },
+  colSide: { gap: Spacing.l },
+  sheet: {
+    backgroundColor: Workspace.surface,
+    borderWidth: 1,
+    borderColor: Workspace.border,
+    borderRadius: Radius.sharp,
+  },
+  sheetHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.l,
+    paddingVertical: 12,
+    backgroundColor: Workspace.surfaceSubtle,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.borderSubtle,
+    gap: Spacing.s,
+  },
+  sheetLink: { fontFamily: Fonts.mono, fontSize: 11.5, color: Workspace.brass, fontWeight: '500' },
+  kvGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    padding: Spacing.l,
+    rowGap: Spacing.m,
+    columnGap: Spacing.l,
+  },
+  kvCell: { width: '46%', minWidth: 160 },
+  kvFull: { width: '100%' },
+  pad: { padding: Spacing.l, gap: Spacing.s },
+  inlineForm: {
+    padding: Spacing.l,
+    gap: Spacing.m,
+    backgroundColor: Workspace.surfaceSubtle,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.border,
+  },
+  formRow: { flexDirection: 'row', gap: Spacing.m },
+  formCol: { gap: Spacing.m },
+  flexOne: { flex: 1 },
+  formEnd: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 4 },
+  listRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.m,
+    paddingHorizontal: Spacing.l,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.borderSubtle,
+  },
+  rowHover: { backgroundColor: Workspace.surfaceHover },
+  rowMain: { flex: 1, gap: 2, minWidth: 0 },
+  rowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowArrow: { fontFamily: Fonts.mono, color: Workspace.brass, fontSize: 12 },
+  dateMono: { fontFamily: Fonts.mono, fontSize: 13, fontWeight: '600', color: Workspace.ink },
+  itemTitle: { fontSize: 13.5, fontWeight: '500', color: Workspace.ink },
+  docBadges: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
+  historyItem: {
+    paddingHorizontal: Spacing.l,
+    paddingVertical: 12,
+    gap: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.borderSubtle,
+  },
+  historyHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  clientBlock: { gap: 2 },
+  clientLink: { fontSize: 15, fontWeight: '600', color: Workspace.brass, textDecorationLine: 'underline' },
+  errorText: { color: Workspace.danger, fontSize: 13 },
+  successText: { color: Workspace.success, fontSize: 13 },
 });

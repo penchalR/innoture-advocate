@@ -1,0 +1,29 @@
+# Backend Requirements Traceability Matrix
+
+Maps key backend obligations and audited error entries to executable evidence. Full line-by-line 1,115-unit register remains in `docs/IMPLEMENTATION_TRACKER.md`.
+
+| Requirement / Error | Purpose | Implementation | Endpoint / Table | Status | Evidence / Limitation |
+|---|---|---|---|---|---|
+| `REQ-04-005` (eCourts manual import) | Provenance metadata; no scraping/CAPTCHA bypass | `DocumentService` | `POST /cases/{id}/documents`, `documents.source_url` | `VERIFIED` | `DocumentAuthorizationTest` (https-only, rejects `javascript:`). Scraping prohibited. |
+| `REQ-04-006` / `007` (AP District Court starter templates) | Versioned unapproved starter templates | `V5`, `DraftAndSummaryService` | `GET /templates`, `legal_templates` | `PARTIALLY_VERIFIED` | Explicitly labeled `UNAPPROVED_STARTER`; practicing advocate review pending. |
+| `REQ-04-008` (OCR flag-only) | Flag images/scans without OCR spend | `DocumentService`, `SafeDocumentExtractor` | `documents.extraction_status` | `PARTIALLY_VERIFIED` | PNG/JPEG verified `OCR_REQUIRED`; scanned-PDF detection blocked on PDFBox (`DEF-018`). |
+| `REQ-04-009` (English, Telugu, Hindi) | Multilingual text & export | `SafeDocumentExtractor`, `WorkspaceDraftAndSummaryTest` | `document_segments`, `ai_summaries` | `PARTIALLY_VERIFIED` | UTF-8 extraction/storage verified; PDF/DOCX export fonts missing (`DEF-020`). |
+| `REQ-04-010` (Signup request → admin) | Pre-tenant onboarding queue | `OfficeSignupService`, `V3`, `V6` | `POST /public/signup-requests`, `/admin/signup-requests/**` | `VERIFIED` | `OfficeSignupRequestTest` + concurrent review race test (`DEF-013` fixed). |
+| `REQ-04-011` (Direct admin user creation) | Office user creation | `AuthService` | `POST /auth/users` | `VERIFIED` | `AuthAndRoleMatrixTest` (`DEF-002` cross-office dup email remains open). |
+| `REQ-04-012` (Role & assignment matrix) | `ASSISTANT`/`ADVOCATE`/`ADMIN` scoping | `CaseService`, `HearingService`, `DocumentService`, `TaskService`, `ClientController`, `DraftAndSummaryService` | All protected endpoints | `VERIFIED` | `DEF-001` fixed; `AdversarialBackendAuditTest` + `DocumentAuthorizationTest`. |
+| `REQ-04-013` (1-month trash, 600s links, block AI) | Retention & revocation | `DocumentService`, `TrashPurgeJob`, `LocalDiskStorage`, `AiJobWorker` | `DELETE /documents/{id}`, `/restore`, `/trash`, `/file` | `PARTIALLY_VERIFIED` | Core logic verified; scheduled purge disabled by default; cloud bucket sync untested. |
+| `REQ-04-014` (100 offices scale) | Scale readiness | `DiaryService`, `CaseController`, `DashboardService` | All read paths | `PARTIALLY_VERIFIED` | `EXPLAIN ANALYZE` verified on 5,000 cases; sustained HTTP load test & `DEF-014` open. |
+| `REQ-07` / `ERR-021` (Multi-tenant isolation) | Zero cross-office leakage | Composite FKs (`V4`/`V5`) + `officeId` filters | All tables & endpoints | `VERIFIED` | 3-office isolation test (`AdversarialBackendAuditTest`) + `TenantIsolationTest`. |
+| `REQ-09-006` / `007` / `ERR-019` / `ERR-020` | JWT invalidation on deactivation/role change | `JwtAuthFilter`, `AiJobWorker` | All authenticated routes | `VERIFIED` | `AuthAndRoleMatrixTest` + `AiJobWorkerTest`. |
+| `REQ-09-011` / `020` / `022` / `024` | Next-hearing, same-day, status matrix | `CaseService`, `HearingService`, `BusinessClock` | `/cases`, `/hearings` | `VERIFIED` | `DEF-004` fixed (IST + live read); `HearingFlowTest` (8/8) + `AdversarialBackendAuditTest`. |
+| `REQ-09-026` / `ERR-017` | Pagination & query efficiency | `CaseService`, `ClientService`, `DiaryService`, `DashboardService` | `/cases`, `/clients`, `/diary`, `/dashboard` | `PARTIALLY_VERIFIED` | `DEF-005` fixed; `EXPLAIN ANALYZE` clean; `DEF-011` & `DEF-014` remain open. |
+| `REQ-12` / `AI-01`–`09` | AI engine, quotas, retries, fictional boundary | `domain/ai/*` | `/ai/evaluations/**`, `/ai/jobs/**` | `PARTIALLY_VERIFIED` | Unit/fixture/PG tests pass; live Groq/Ollama (`4 skipped`) & prod provider pending. |
+| `REQ-17` / `ERR-054` | SSRF prevention | `SafeOutboundUrlValidator` | Outbound connector guard | `PARTIALLY_VERIFIED` | Unit tests pass; redirect/DNS pinning awaits approved connector. |
+| `REQ-20` / `ERR-084` | Standardized sanitized errors + `requestId` | `RequestIdFilter`, `GlobalExceptionHandler` | All endpoints | `VERIFIED` | `AuthAndRoleMatrixTest`, `DocumentAuthorizationTest`. |
+| `REQ-22` / `ERR-099` | Health probes, login rate limit, CORS | `HealthController`, `LoginRateLimiter`, `SecurityConfig` | `/health/**`, `/auth/login` | `PARTIALLY_VERIFIED` | Verified single-instance; Cloud Armor / multi-instance / monitoring pending (`DEF-021`). |
+| `ERR-014` / `ERR-073` / `075` / `076` / `077` / `080` | Concurrency & idempotency | Advisory lock, `ON CONFLICT`, `SKIP LOCKED`, `version_lock`, atomic `UPDATE` | `cases`, `ai_jobs`, `ai_drafts`, `office_signup_requests` | `VERIFIED` | `DEF-007`, `DEF-012`, `DEF-013` fixed & verified under 6-thread races. |
+| `ERR-025` / `026` / `027` / `028` / `029` / `031` / `032` / `034` | Upload & extraction safety | `DocumentService`, `SafeDocumentExtractor` | `/cases/{id}/documents`, `/extract` | `PARTIALLY_VERIFIED` | TXT/DOCX/image/orphan cleanup verified; PDFBox (`DEF-018`) & malware scan (`DEF-019`) blocked. |
+| Audit §21 (Malware scan) | Antivirus/quarantine | None | — | `BLOCKED` | `DEF-019`: requires approved scanner architecture. |
+| Audit §25 (Multilingual export) | Embedded Telugu/Hindi/English PDF/DOCX | None | — | `BLOCKED` | `DEF-020`: requires font assets + PDF/DOCX library. |
+| Audit §42 (Backup & restore) | Restore drill | `pg_dump -Fc` / `pg_restore` | PostgreSQL 17.12 | `PARTIALLY_VERIFIED` | Local DB drill passed (`1,408 ms`); cloud storage & RPO/RTO untested. |
+| Audit §9 (Mutation testing) | PIT mutation coverage | None | — | `NOT_TESTED` | PIT plugin unavailable in offline Maven cache. |

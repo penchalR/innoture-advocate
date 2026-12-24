@@ -20,7 +20,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [hydrated, token]);
 
   if (!hydrated) {
-    return <LoadingView label="Starting Advocate Office…" />;
+    return <LoadingView label="Starting VakeelDesk…" />;
   }
 
   if (!token) {

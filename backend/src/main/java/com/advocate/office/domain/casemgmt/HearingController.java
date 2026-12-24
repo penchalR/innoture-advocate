@@ -30,10 +30,12 @@ public class HearingController {
     public record ProceedingsResponse(UUID id, UUID hearingId, String outcome, LocalDate nextHearingDate) {}
 
     private final HearingService hearingService;
+    private final CaseService caseService;
     private final AuthContext authContext;
 
-    public HearingController(HearingService hearingService, AuthContext authContext) {
+    public HearingController(HearingService hearingService, CaseService caseService, AuthContext authContext) {
         this.hearingService = hearingService;
+        this.caseService = caseService;
         this.authContext = authContext;
     }
 
@@ -53,6 +55,8 @@ public class HearingController {
     public ProceedingsResponse proceedings(@PathVariable UUID id,
                                           @Valid @RequestBody ProceedingsRequest request) {
         CurrentUser cu = authContext.currentUser();
+        Hearing existing = hearingService.get(cu.officeId(), id);
+        caseService.getAccessible(cu, existing.getCaseId());
         HearingProceedings record = hearingService.recordProceedings(cu.officeId(), cu.id(), id,
                 new HearingService.ProceedingsCommand(request.attendedAdvocateId(), request.proceedings(),
                         request.courtDirections(), request.outcome(), request.stageId(),

@@ -99,6 +99,9 @@ public class CaseEntity {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Column(name = "version_lock", nullable = false)
+    private Integer versionLock = 0;
+
     public UUID getId() {
         return id;
     }
@@ -329,5 +332,13 @@ public class CaseEntity {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Integer getVersionLock() {
+        return versionLock;
+    }
+
+    public void setVersionLock(Integer versionLock) {
+        this.versionLock = versionLock;
     }
 }

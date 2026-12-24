@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 const KEY = 'advocate.token';
 
 let cached: string | null = null;
+let version = 0;
 
 /**
  * Token persistence isolated behind this module:
@@ -12,20 +13,28 @@ export async function readToken(): Promise<string | null> {
   if (cached !== null) {
     return cached;
   }
+  const readVersion = version;
+  let value: string | null = null;
   try {
     if (Platform.OS === 'web') {
-      cached = globalThis.localStorage?.getItem(KEY) ?? null;
+      value = globalThis.localStorage?.getItem(KEY) ?? null;
     } else {
       const SecureStore = await import('expo-secure-store');
-      cached = await SecureStore.getItemAsync(KEY);
+      value = await SecureStore.getItemAsync(KEY);
     }
   } catch {
-    cached = null;
+    value = null;
   }
+  // Ignore stale storage reads completed after a write/clear.
+  if (readVersion !== version) {
+    return cached;
+  }
+  cached = value;
   return cached;
 }
 
 export async function writeToken(token: string | null): Promise<void> {
+  version += 1;
   cached = token;
   try {
     if (Platform.OS === 'web') {

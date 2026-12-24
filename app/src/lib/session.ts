@@ -1,50 +1,184 @@
 import { create } from 'zustand';
+import { Platform } from 'react-native';
 
-import { api } from '@/lib/api';
+import { api, getRequestSessionEpoch, resetRequestSession } from '@/lib/api';
 import { readToken, writeToken } from '@/lib/token-store';
-import type { AuthUser, LoginResponse } from '@/lib/types';
+import type { AuthUser, LoginResponse, MembershipView } from '@/lib/types';
+import { queryClient } from '@/lib/query-client';
+
+function setWorkspaceCookie(active: boolean) {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    document.cookie = active
+      ? 'vd_workspace=1; Path=/; SameSite=Lax'
+      : 'vd_workspace=; Path=/; Max-Age=0; SameSite=Lax';
+  }
+}
+
+function clearPrivateSessionState(): number {
+  const epoch = resetRequestSession();
+  void queryClient.cancelQueries();
+  queryClient.clear();
+  return epoch;
+}
 
 interface SessionState {
   token: string | null;
   user: AuthUser | null;
+  memberships: MembershipView[];
+  pendingSelectionToken: string | null;
+  pendingMemberships: MembershipView[];
   hydrated: boolean;
   hydrate: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, officeId?: string) => Promise<{ officeSelectionRequired: boolean }>;
+  selectOffice: (officeId: string) => Promise<void>;
+  switchOffice: (officeId: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
-export const useSession = create<SessionState>((set) => ({
+export const useSession = create<SessionState>((set, get) => ({
   token: null,
   user: null,
+  memberships: [],
+  pendingSelectionToken: null,
+  pendingMemberships: [],
   hydrated: false,
 
   hydrate: async () => {
+    const epoch = getRequestSessionEpoch();
     const token = await readToken();
+    if (epoch !== getRequestSessionEpoch()) {
+      return;
+    }
     if (!token) {
-      set({ token: null, user: null, hydrated: true });
+      setWorkspaceCookie(false);
+      set({ token: null, user: null, memberships: [], hydrated: true });
       return;
     }
     set({ token });
     try {
       const user = await api.get<AuthUser>('/auth/me');
-      set({ user, hydrated: true });
+      if (epoch !== getRequestSessionEpoch()) {
+        return;
+      }
+      setWorkspaceCookie(true);
+      set({ user, memberships: user.memberships ?? [], hydrated: true });
     } catch {
+      if (epoch !== getRequestSessionEpoch()) {
+        return;
+      }
+      clearPrivateSessionState();
+      setWorkspaceCookie(false);
+      set({ token: null, user: null, memberships: [], hydrated: true });
       await writeToken(null);
-      set({ token: null, user: null, hydrated: true });
     }
   },
 
-  login: async (email, password) => {
-    const data = await api.post<LoginResponse>('/auth/login', { email, password });
+  login: async (email, password, officeId) => {
+    const epoch = clearPrivateSessionState();
+    set({
+      token: null,
+      user: null,
+      memberships: [],
+      pendingSelectionToken: null,
+      pendingMemberships: [],
+      hydrated: true,
+    });
+    await writeToken(null);
+    if (epoch !== getRequestSessionEpoch()) {
+      return { officeSelectionRequired: false };
+    }
+    const payload: Record<string, unknown> = { email, password };
+    if (officeId) {
+      payload.officeId = officeId;
+    }
+    const data = await api.post<LoginResponse>('/auth/login', payload);
+    if (epoch !== getRequestSessionEpoch()) {
+      return { officeSelectionRequired: false };
+    }
+    if (data.officeSelectionRequired && data.selectionToken) {
+      set({
+        pendingSelectionToken: data.selectionToken,
+        pendingMemberships: data.memberships ?? [],
+        hydrated: true,
+      });
+      return { officeSelectionRequired: true };
+    }
+    if (!data.token || !data.user) {
+      throw new Error('Authentication did not return a valid session token.');
+    }
     await writeToken(data.token);
-    // Prime the token cache used by api requests.
-    await readToken();
-    set({ token: data.token, user: data.user, hydrated: true });
+    if (epoch !== getRequestSessionEpoch()) {
+      return { officeSelectionRequired: false };
+    }
+    queryClient.clear();
+    setWorkspaceCookie(true);
+    set({
+      token: data.token,
+      user: data.user,
+      memberships: data.memberships ?? data.user.memberships ?? [],
+      pendingSelectionToken: null,
+      pendingMemberships: [],
+      hydrated: true,
+    });
+    return { officeSelectionRequired: false };
+  },
+
+  selectOffice: async (officeId) => {
+    const selectionToken = get().pendingSelectionToken;
+    if (!selectionToken) {
+      throw new Error('No pending office selection session.');
+    }
+    const epoch = clearPrivateSessionState();
+    const data = await api.post<LoginResponse>('/auth/select-office', { selectionToken, officeId });
+    if (epoch !== getRequestSessionEpoch()) {
+      return;
+    }
+    if (!data.token || !data.user) {
+      throw new Error('Office selection did not return a valid session.');
+    }
+    await writeToken(data.token);
+    queryClient.clear();
+    setWorkspaceCookie(true);
+    set({
+      token: data.token,
+      user: data.user,
+      memberships: data.memberships ?? data.user.memberships ?? [],
+      pendingSelectionToken: null,
+      pendingMemberships: [],
+      hydrated: true,
+    });
+  },
+
+  switchOffice: async (officeId) => {
+    const data = await api.post<LoginResponse>('/auth/switch-office', { officeId });
+    if (!data.token || !data.user) {
+      throw new Error('Office switch did not return a valid session.');
+    }
+    clearPrivateSessionState();
+    await writeToken(data.token);
+    setWorkspaceCookie(true);
+    set({
+      token: data.token,
+      user: data.user,
+      memberships: data.memberships ?? data.user.memberships ?? [],
+      pendingSelectionToken: null,
+      pendingMemberships: [],
+      hydrated: true,
+    });
   },
 
   logout: async () => {
+    clearPrivateSessionState();
+    setWorkspaceCookie(false);
+    set({
+      token: null,
+      user: null,
+      memberships: [],
+      pendingSelectionToken: null,
+      pendingMemberships: [],
+      hydrated: true,
+    });
     await writeToken(null);
-    set({ token: null, user: null });
   },
 }));
 

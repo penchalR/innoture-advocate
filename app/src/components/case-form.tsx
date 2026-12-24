@@ -1,10 +1,13 @@
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Controller, useForm } from 'react-hook-form';
 
 import { ThemedButton } from '@/components/themed-touchable';
+import { ThemedText } from '@/components/themed-text';
 import { SelectField, TextField } from '@/components/ui';
+import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { caseFormSchema, zodMessage, type CaseFormValues } from '@/lib/schemas';
-import { useReference } from '@/lib/queries';
-import { CASE_PRIORITY_OPTIONS } from '@/lib/types';
+import { useClients, useReference } from '@/lib/queries';
+import { CASE_PRIORITY_OPTIONS, type ClientRecord, type Page } from '@/lib/types';
 
 export interface CaseFormProps {
   initial?: Partial<Record<keyof CaseFormValues, string>>;
@@ -14,7 +17,11 @@ export interface CaseFormProps {
 }
 
 export function CaseForm({ initial, includeFirstHearing = false, submitLabel, onSubmit }: CaseFormProps) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 860;
   const reference = useReference();
+  const clientsQuery = useClients('');
+
   const { control, handleSubmit, setError, formState } = useForm<CaseFormValues>({
     defaultValues: {
       caseNumber: initial?.caseNumber ?? '',
@@ -52,10 +59,19 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
   }));
   const purposeOptions = (reference.data?.purposes ?? []).map((item) => ({ value: item.id, label: item.name }));
 
+  const rawClients = clientsQuery.data;
+  const clientsList: ClientRecord[] = Array.isArray(rawClients)
+    ? rawClients
+    : ((rawClients as Page<ClientRecord> | undefined)?.content ?? []);
+  const clientOptions = clientsList.map((c) => ({
+    value: c.id,
+    label: c.mobile ? `${c.fullName} (${c.mobile})` : c.fullName,
+  }));
+
   const submit = handleSubmit(async (rawValues) => {
     const parsed = caseFormSchema.safeParse(rawValues);
     if (!parsed.success) {
-      const message = zodMessage(parsed.error) ?? 'Please review the form.';
+      const message = zodMessage(parsed.error) ?? 'Please review the highlighted fields.';
       setError('caseNumber', { message });
       return;
     }
@@ -70,147 +86,258 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
     await onSubmit(values);
   });
 
+  const gridStyle = isWide ? styles.gridRow : styles.gridCol;
+
   return (
-    <>
-      <Controller
-        control={control}
-        name="caseNumber"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <TextField label="Case number *" value={value ?? ''} onChangeText={onChange} error={fieldState.error?.message} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="caseYear"
-        render={({ field: { value, onChange } }) => (
-          <TextField label="Case year" value={String(value ?? '')} onChangeText={onChange} keyboardType="numeric" hint="e.g. 2025" />
-        )}
-      />
-      <Controller
-        control={control}
-        name="cnrNumber"
-        render={({ field: { value, onChange } }) => (
-          <TextField label="CNR number" value={value ?? ''} onChangeText={onChange} autoCapitalize="none" />
-        )}
-      />
-      <Controller
-        control={control}
-        name="caseTypeId"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <SelectField label="Case type *" options={caseTypeOptions} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="title"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <TextField label="Title *" value={value ?? ''} onChangeText={onChange} error={fieldState.error?.message} multiline />
-        )}
-      />
-      <Controller
-        control={control}
-        name="courtId"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <SelectField label="Court *" options={courtOptions} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="courtHall"
-        render={({ field: { value, onChange } }) => <TextField label="Court hall" value={value ?? ''} onChangeText={onChange} />}
-      />
-      <Controller
-        control={control}
-        name="judgeName"
-        render={({ field: { value, onChange } }) => <TextField label="Judge name" value={value ?? ''} onChangeText={onChange} />}
-      />
-      <Controller
-        control={control}
-        name="clientId"
-        render={({ field: { value, onChange } }) => (
-          <TextField label="Client ID" value={value ?? ''} onChangeText={onChange} autoCapitalize="none" hint="Optional; copy from the client register." />
-        )}
-      />
-      <Controller
-        control={control}
-        name="representingParty"
-        render={({ field: { value, onChange } }) => <TextField label="Representing party" value={value ?? ''} onChangeText={onChange} />}
-      />
-      <Controller
-        control={control}
-        name="oppositeParty"
-        render={({ field: { value, onChange } }) => <TextField label="Opposite party" value={value ?? ''} onChangeText={onChange} />}
-      />
-      <Controller
-        control={control}
-        name="oppositeAdvocate"
-        render={({ field: { value, onChange } }) => <TextField label="Opposite advocate" value={value ?? ''} onChangeText={onChange} />}
-      />
-      <Controller
-        control={control}
-        name="filingDate"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <TextField label="Filing date" value={value ?? ''} onChangeText={onChange} hint="YYYY-MM-DD" error={fieldState.error?.message} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="registrationDate"
-        render={({ field: { value, onChange }, fieldState }) => (
-          <TextField label="Registration date" value={value ?? ''} onChangeText={onChange} hint="YYYY-MM-DD" error={fieldState.error?.message} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="stageId"
-        render={({ field: { value, onChange } }) => (
-          <SelectField label="Stage" options={stageOptions} value={value ?? ''} onChange={onChange} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="assignedAdvocateId"
-        render={({ field: { value, onChange } }) => (
-          <SelectField label="Assigned advocate" options={advocateOptions} value={value ?? ''} onChange={onChange} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="priority"
-        render={({ field: { value, onChange } }) => (
-          <SelectField label="Priority" options={CASE_PRIORITY_OPTIONS} value={value ?? ''} onChange={onChange} />
-        )}
-      />
-      <Controller
-        control={control}
-        name="remarks"
-        render={({ field: { value, onChange } }) => (
-          <TextField label="Remarks" value={value ?? ''} onChangeText={onChange} multiline />
-        )}
-      />
-      {includeFirstHearing ? (
-        <>
-          <Controller
-            control={control}
-            name="firstHearingDate"
-            render={({ field: { value, onChange }, fieldState }) => (
-              <TextField label="First hearing date" value={value ?? ''} onChangeText={onChange} hint="YYYY-MM-DD, optional" error={fieldState.error?.message} />
-            )}
-          />
-          <Controller
-            control={control}
-            name="firstHearingPurposeId"
-            render={({ field: { value, onChange } }) => (
-              <SelectField label="First hearing purpose" options={purposeOptions} value={value ?? ''} onChange={onChange} />
-            )}
-          />
-        </>
-      ) : null}
-      <ThemedButton
-        title={formState.isSubmitting ? 'Saving…' : submitLabel}
-        onPress={() => void submit()}
-        disabled={formState.isSubmitting}
-      />
-    </>
+    <View style={styles.container}>
+      <View style={styles.section}>
+        <ThemedText style={styles.sectionLabel}>Identification</ThemedText>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="caseNumber"
+              render={({ field: { value, onChange }, fieldState }) => (
+                <TextField label="Case number *" value={value ?? ''} onChangeText={onChange} error={fieldState.error?.message} placeholder="e.g. OS 142/2026" />
+              )}
+            />
+          </View>
+          <View style={styles.cellSmall}>
+            <Controller
+              control={control}
+              name="caseYear"
+              render={({ field: { value, onChange } }) => (
+                <TextField label="Case year" value={String(value ?? '')} onChangeText={onChange} keyboardType="numeric" placeholder="2026" />
+              )}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="cnrNumber"
+              render={({ field: { value, onChange } }) => (
+                <TextField label="CNR number" value={value ?? ''} onChangeText={onChange} autoCapitalize="none" placeholder="e.g. APGU010012342026" />
+              )}
+            />
+          </View>
+        </View>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="caseTypeId"
+              render={({ field: { value, onChange }, fieldState }) => (
+                <SelectField label="Case type *" options={caseTypeOptions} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
+              )}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="priority"
+              render={({ field: { value, onChange } }) => (
+                <SelectField label="Priority" options={CASE_PRIORITY_OPTIONS} value={value ?? ''} onChange={onChange} />
+              )}
+            />
+          </View>
+        </View>
+        <Controller
+          control={control}
+          name="title"
+          render={({ field: { value, onChange }, fieldState }) => (
+            <TextField label="Case title *" value={value ?? ''} onChangeText={onChange} error={fieldState.error?.message} placeholder="e.g. Lakshmi Devi vs. Venkat Rao" />
+          )}
+        />
+      </View>
+
+      <View style={styles.section}>
+        <ThemedText style={styles.sectionLabel}>Court & listing</ThemedText>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="courtId"
+              render={({ field: { value, onChange }, fieldState }) => (
+                <SelectField label="Court *" options={courtOptions} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
+              )}
+            />
+          </View>
+          <View style={styles.cellSmall}>
+            <Controller
+              control={control}
+              name="courtHall"
+              render={({ field: { value, onChange } }) => <TextField label="Court hall" value={value ?? ''} onChangeText={onChange} placeholder="e.g. Hall 3" />}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="judgeName"
+              render={({ field: { value, onChange } }) => <TextField label="Presiding judge" value={value ?? ''} onChangeText={onChange} />}
+            />
+          </View>
+        </View>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="stageId"
+              render={({ field: { value, onChange } }) => (
+                <SelectField label="Current stage" options={stageOptions} value={value ?? ''} onChange={onChange} />
+              )}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="assignedAdvocateId"
+              render={({ field: { value, onChange } }) => (
+                <SelectField label="Assigned advocate" options={advocateOptions} value={value ?? ''} onChange={onChange} />
+              )}
+            />
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <ThemedText style={styles.sectionLabel}>Parties & client</ThemedText>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="clientId"
+              render={({ field: { value, onChange } }) => (
+                <SelectField
+                  label="Linked client"
+                  options={clientOptions}
+                  value={value ?? ''}
+                  onChange={onChange}
+                  placeholder="Select from client register…"
+                />
+              )}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="representingParty"
+              render={({ field: { value, onChange } }) => <TextField label="Representing party" value={value ?? ''} onChangeText={onChange} placeholder="Plaintiff / Petitioner" />}
+            />
+          </View>
+        </View>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="oppositeParty"
+              render={({ field: { value, onChange } }) => <TextField label="Opposite party" value={value ?? ''} onChangeText={onChange} />}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="oppositeAdvocate"
+              render={({ field: { value, onChange } }) => <TextField label="Opposite advocate" value={value ?? ''} onChangeText={onChange} />}
+            />
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <ThemedText style={styles.sectionLabel}>Dates & notes</ThemedText>
+        <View style={gridStyle}>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="filingDate"
+              render={({ field: { value, onChange }, fieldState }) => (
+                <TextField label="Filing date" value={value ?? ''} onChangeText={onChange} placeholder="YYYY-MM-DD" error={fieldState.error?.message} />
+              )}
+            />
+          </View>
+          <View style={styles.cell}>
+            <Controller
+              control={control}
+              name="registrationDate"
+              render={({ field: { value, onChange }, fieldState }) => (
+                <TextField label="Registration date" value={value ?? ''} onChangeText={onChange} placeholder="YYYY-MM-DD" error={fieldState.error?.message} />
+              )}
+            />
+          </View>
+        </View>
+
+        {includeFirstHearing ? (
+          <View style={gridStyle}>
+            <View style={styles.cell}>
+              <Controller
+                control={control}
+                name="firstHearingDate"
+                render={({ field: { value, onChange }, fieldState }) => (
+                  <TextField label="First hearing date" value={value ?? ''} onChangeText={onChange} placeholder="YYYY-MM-DD" hint="Optional initial listing" error={fieldState.error?.message} />
+                )}
+              />
+            </View>
+            <View style={styles.cell}>
+              <Controller
+                control={control}
+                name="firstHearingPurposeId"
+                render={({ field: { value, onChange } }) => (
+                  <SelectField label="First hearing purpose" options={purposeOptions} value={value ?? ''} onChange={onChange} />
+                )}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        <Controller
+          control={control}
+          name="remarks"
+          render={({ field: { value, onChange } }) => (
+            <TextField label="Remarks" value={value ?? ''} onChangeText={onChange} multiline placeholder="Internal notes or filing background" />
+          )}
+        />
+      </View>
+
+      <View style={styles.footerBar}>
+        <ThemedButton
+          title={formState.isSubmitting ? 'Saving…' : submitLabel}
+          variant="primary"
+          onPress={() => void submit()}
+          disabled={formState.isSubmitting}
+        />
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { gap: Spacing.l },
+  section: {
+    backgroundColor: Workspace.surface,
+    borderWidth: 1,
+    borderColor: Workspace.border,
+    borderRadius: Radius.sharp,
+    padding: Spacing.xl,
+    gap: Spacing.m,
+  },
+  sectionLabel: {
+    fontFamily: Fonts.mono,
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 1.0,
+    textTransform: 'uppercase',
+    color: Workspace.brass,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.borderSubtle,
+  },
+  gridRow: { flexDirection: 'row', gap: Spacing.m, alignItems: 'flex-start' },
+  gridCol: { gap: Spacing.m },
+  cell: { flex: 1, minWidth: 0 },
+  cellSmall: { flex: 0.55, minWidth: 0 },
+  footerBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingTop: Spacing.xs,
+  },
+});

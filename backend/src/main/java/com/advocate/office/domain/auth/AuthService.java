@@ -17,18 +17,45 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final IdentityService identityService;
 
-    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                       JwtService jwtService, IdentityService identityService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.identityService = identityService;
     }
 
     public record LoginResult(String token, UUID id, String fullName, String email, String role) {}
 
     public LoginResult login(String email, String password) {
-        User user = userRepository.findFirstByEmailIgnoreCaseAndActiveTrueOrderById(email)
-                .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
+        return login(email, password, null);
+    }
+
+    /**
+     * DEF-002 safe fail-closed login: if multiple active accounts share the same email across
+     * offices and no officeId is supplied, reject with 409 ambiguous_account instead of
+     * arbitrarily authenticating whichever UUID sorts first. Never merges identities.
+     */
+    public LoginResult login(String email, String password, UUID officeId) {
+        User user;
+        if (officeId != null) {
+            user = userRepository.findByOfficeIdAndEmailIgnoreCase(officeId, email)
+                    .filter(u -> Boolean.TRUE.equals(u.getActive()))
+                    .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
+        } else {
+            List<User> matches = userRepository.findByEmailIgnoreCaseAndActiveTrueOrderById(email);
+            if (matches.isEmpty()) {
+                throw ApiException.unauthorized("Invalid email or password");
+            }
+            if (matches.size() > 1) {
+                throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "ambiguous_account",
+                        "Multiple offices match this email address. Please specify officeId to sign in.");
+            }
+            user = matches.get(0);
+        }
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
         }
@@ -53,6 +80,10 @@ public class AuthService {
         if (userRepository.findByOfficeIdAndEmailIgnoreCase(officeId, email).isPresent()) {
             throw ApiException.conflict("A user with this email already exists in the office");
         }
+        if (identityService.hasGlobalIdentity(email)) {
+            throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "use_invitation",
+                    "An account with this email already exists on VakeelDesk. Invite the user instead so they can verify ownership.");
+        }
         User user = new User();
         user.setId(UUID.randomUUID());
         user.setOfficeId(officeId);
@@ -63,7 +94,9 @@ public class AuthService {
         user.setActive(true);
         user.setCreatedAt(java.time.LocalDateTime.now());
         user.setUpdatedAt(user.getCreatedAt());
-        return userRepository.save(user);
+        User saved = userRepository.saveAndFlush(user);
+        identityService.ensureIdentityAndMembership(saved);
+        return saved;
     }
 
     @Transactional
@@ -79,7 +112,9 @@ public class AuthService {
             user.setActive(active);
         }
         user.setUpdatedAt(java.time.LocalDateTime.now());
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        identityService.syncUserUpdate(saved);
+        return saved;
     }
 
     public List<User> advocates(UUID officeId) {

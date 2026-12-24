@@ -1,34 +1,44 @@
 import { Pressable, Text, type PressableStateCallbackType } from 'react-native';
 
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Fonts, Noir, Radius, Spacing, Workspace } from '@/constants/theme';
 
-type Variant = 'primary' | 'secondary' | 'gold' | 'danger' | 'ghost';
+type Variant = 'primary' | 'secondary' | 'gold' | 'danger' | 'ghost' | 'noirGold' | 'noirGhost';
 
 const variantStyles: Record<Variant, { idle: object; pressed: object; text: object }> = {
   primary: {
-    idle: { backgroundColor: Palette.navy },
-    pressed: { backgroundColor: Palette.navySoft },
-    text: { color: '#ffffff' },
-  },
-  secondary: {
-    idle: { backgroundColor: Palette.navyFaint },
-    pressed: { backgroundColor: Palette.navy },
-    text: { color: Palette.navy },
+    idle: { backgroundColor: Workspace.primary, borderWidth: 1, borderColor: Workspace.primary },
+    pressed: { backgroundColor: Workspace.primaryHover, borderColor: Workspace.primaryHover },
+    text: { color: Workspace.onPrimary },
   },
   gold: {
-    idle: { backgroundColor: Palette.gold },
-    pressed: { backgroundColor: '#a8871c' },
-    text: { color: '#ffffff' },
+    idle: { backgroundColor: Workspace.brass, borderWidth: 1, borderColor: Workspace.brass },
+    pressed: { backgroundColor: Workspace.brassHover, borderColor: Workspace.brassHover },
+    text: { color: Workspace.onBrass },
+  },
+  secondary: {
+    idle: { backgroundColor: Workspace.surface, borderWidth: 1, borderColor: Workspace.borderStrong },
+    pressed: { backgroundColor: Workspace.surfaceHover, borderColor: Workspace.brass },
+    text: { color: Workspace.ink },
   },
   danger: {
-    idle: { backgroundColor: Palette.dangerFaint },
-    pressed: { backgroundColor: Palette.danger },
-    text: { color: Palette.danger },
+    idle: { backgroundColor: Workspace.dangerBg, borderWidth: 1, borderColor: Workspace.dangerBorder },
+    pressed: { backgroundColor: Workspace.danger, borderColor: Workspace.danger },
+    text: { color: Workspace.danger },
   },
   ghost: {
-    idle: { backgroundColor: 'transparent', borderWidth: 1, borderColor: Palette.border },
-    pressed: { backgroundColor: Palette.surface },
-    text: { color: Palette.text },
+    idle: { backgroundColor: 'transparent', borderWidth: 1, borderColor: Workspace.borderStrong },
+    pressed: { backgroundColor: Workspace.surfaceMuted, borderColor: Workspace.inkMuted },
+    text: { color: Workspace.inkBody },
+  },
+  noirGold: {
+    idle: { backgroundColor: Noir.champagne, borderWidth: 1, borderColor: Noir.champagne },
+    pressed: { backgroundColor: Noir.parchment, borderColor: Noir.parchment },
+    text: { color: Noir.onChampagne },
+  },
+  noirGhost: {
+    idle: { backgroundColor: 'transparent', borderWidth: 1, borderColor: Noir.outlineStrong },
+    pressed: { backgroundColor: Noir.charcoal, borderColor: Noir.champagne },
+    text: { color: Noir.parchmentMuted },
   },
 };
 
@@ -57,7 +67,7 @@ export function ThemedButton({ title, onPress, variant = 'primary', disabled, sm
         disabled ? stylesDisabled : null,
       ]}
     >
-      <Text style={[stylesBaseText, sizing.text, styles.text, disabled ? textDisabled : null]}>
+      <Text style={[stylesBaseText, sizing.text, styles.text]}>
         {title}
       </Text>
     </Pressable>
@@ -65,24 +75,26 @@ export function ThemedButton({ title, onPress, variant = 'primary', disabled, sm
 }
 
 const stylesBase = {
-  borderRadius: Radius.m,
+  borderRadius: Radius.sharp,
   alignItems: 'center' as const,
   justifyContent: 'center' as const,
+  minHeight: 34,
 };
+
 const stylesBaseText = {
-  fontSize: 16,
+  fontFamily: Fonts.body,
   fontWeight: '600' as const,
+  letterSpacing: 0.15,
 };
 
 const stylesRegular = {
-  base: { paddingHorizontal: Spacing.xl, paddingVertical: Spacing.l },
-  text: { fontSize: 16, fontWeight: '600' as const },
+  base: { paddingHorizontal: Spacing.xl, paddingVertical: 11, minHeight: 42 },
+  text: { fontSize: 13.5 },
 };
 
 const stylesSmall = {
-  base: { paddingHorizontal: Spacing.l, paddingVertical: Spacing.s },
-  text: { fontSize: 13, fontWeight: '600' as const },
+  base: { paddingHorizontal: 13, paddingVertical: 6, minHeight: 32 },
+  text: { fontSize: 12 },
 };
 
-const stylesDisabled = { opacity: 0.5 };
-const textDisabled = { color: Palette.textSecondary };
+const stylesDisabled = { opacity: 0.48 };

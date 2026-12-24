@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { DiaryDayView, type GroupBy } from '@/components/diary-day-view';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
+import { ThemedButton } from '@/components/themed-touchable';
 import { EmptyView, ErrorView, LoadingView, Screen } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Fonts, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
 import { formatFriendly } from '@/lib/date';
 import { useDiary, useDaySummary } from '@/lib/queries';
@@ -19,21 +19,29 @@ export default function DayDiaryScreen() {
   const [groupBy, setGroupBy] = useState<GroupBy>('court');
 
   return (
-    <Screen refresh={() => {
-      void diaryQuery.refetch();
-      void summaryQuery.refetch();
-    }}>
-      <ThemedView style={styles.header}>
-        <ThemedText type="title">{formatFriendly(day)}</ThemedText>
-        <ThemedText
-          type="muted"
-          onPress={() => router.push(`/summary/${day}`)}
-        >
-          Open day summary for this date →
-        </ThemedText>
-      </ThemedView>
+    <Screen
+      wide
+      refresh={() => {
+        void diaryQuery.refetch();
+        void summaryQuery.refetch();
+      }}
+    >
+      <View style={styles.topRow}>
+        <ThemedButton
+          title="← Diary"
+          variant="ghost"
+          small
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/diary'))}
+        />
+        <ThemedButton title="Day summary →" variant="secondary" small onPress={() => router.push(`/summary/${day}`)} />
+      </View>
 
-      {diaryQuery.isLoading ? <LoadingView label="Loading day diary…" /> : null}
+      <View style={styles.header}>
+        <ThemedText style={styles.mono}>{day}</ThemedText>
+        <ThemedText type="title">{formatFriendly(day)}</ThemedText>
+      </View>
+
+      {diaryQuery.isLoading ? <LoadingView label="Loading day cause list…" /> : null}
       {diaryQuery.isError ? (
         <ErrorView message={errorMessage(diaryQuery.error)} onRetry={() => void diaryQuery.refetch()} />
       ) : null}
@@ -53,5 +61,7 @@ export default function DayDiaryScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { gap: Spacing.xs },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  header: { gap: 2 },
+  mono: { fontFamily: Fonts.mono, fontSize: 12, color: Workspace.brass },
 });

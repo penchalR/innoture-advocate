@@ -27,13 +27,23 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
+            @org.springframework.beans.factory.annotation.Value(
+                    "${app.cors.allowed-origins:http://localhost:8081,http://localhost:19006,http://127.0.0.1:8081}")
+            String allowedOrigins) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
-                .cors(cors -> cors.configurationSource(corsSource()))
+                .cors(cors -> cors.configurationSource(corsSource(allowedOrigins)))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/select-office").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-reset/request").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/password-reset/confirm").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/signup-requests").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/invitations/accept").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health/live", "/api/v1/health/ready").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/documents/*/file").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, WebRoutes.PUBLIC_PATHS).permitAll()
                         .anyRequest().authenticated())
@@ -50,12 +60,21 @@ public class SecurityConfig {
             throws java.io.IOException {
         res.setStatus(status);
         res.setContentType("application/json");
-        res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
+        String requestId = org.slf4j.MDC.get(RequestIdFilter.MDC_KEY);
+        if (requestId != null && !requestId.isBlank()) {
+            res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"" + message
+                    + "\",\"requestId\":\"" + requestId + "\",\"retryable\":false}");
+        } else {
+            res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"" + message
+                    + "\",\"retryable\":false}");
+        }
     }
 
-    private CorsConfigurationSource corsSource() {
+    private CorsConfigurationSource corsSource(String allowedOrigins) {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        List<String> origins = java.util.Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).toList();
+        config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

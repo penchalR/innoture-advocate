@@ -1,0 +1,19 @@
+spring:
+  flyway:
+    enabled: true
+    clean-disabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+  jpa:
+    hibernate:
+      ddl-auto: none
+server:
+  address: 127.0.0.1
+app:
+  iap:
+    enabled: false
+  storage:
+    local-dir: ./data/local-uploads
+  seed-demo: false
+  local-bootstrap:
+    enabled: false

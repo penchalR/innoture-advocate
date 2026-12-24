@@ -30,10 +30,28 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.BAD_REQUEST, "validation_error", msg);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-            MultipartException.class, IllegalArgumentException.class})
-    public ResponseEntity<Map<String, Object>> unreadable(Exception ex) {
-        return body(HttpStatus.BAD_REQUEST, "validation_error", ex.getMessage());
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> unreadableBody(HttpMessageNotReadableException ex) {
+        return body(HttpStatus.BAD_REQUEST, "validation_error", "Malformed request body");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> typeMismatch(MethodArgumentTypeMismatchException ex) {
+        String name = ex.getName();
+        String msg = (name == null || name.isBlank())
+                ? "Invalid parameter value"
+                : "Invalid value for parameter '" + name + "'";
+        return body(HttpStatus.BAD_REQUEST, "validation_error", msg);
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Map<String, Object>> invalidMultipart(MultipartException ex) {
+        return body(HttpStatus.BAD_REQUEST, "validation_error", "Invalid multipart upload request");
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> illegalArgument(IllegalArgumentException ex) {
+        return body(HttpStatus.BAD_REQUEST, "validation_error", "Invalid request");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -70,6 +88,13 @@ public class GlobalExceptionHandler {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("code", code);
         payload.put("message", message == null ? status.getReasonPhrase() : message);
+        String requestId = org.slf4j.MDC.get("requestId");
+        if (requestId != null && !requestId.isBlank()) {
+            payload.put("requestId", requestId);
+        }
+        payload.put("retryable", status == HttpStatus.TOO_MANY_REQUESTS
+                || status == HttpStatus.SERVICE_UNAVAILABLE
+                || status == HttpStatus.GATEWAY_TIMEOUT);
         return ResponseEntity.status(status).body(payload);
     }
 }

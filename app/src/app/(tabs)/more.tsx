@@ -1,70 +1,171 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { ThemedButton } from '@/components/themed-touchable';
-import { Badge, Card, Screen, SectionTitle } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Badge, Screen, SectionTitle } from '@/components/ui';
+import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
+import { errorMessage } from '@/lib/api';
 import { todayISO } from '@/lib/date';
 import { isAdmin, useSession } from '@/lib/session';
 
 export default function MoreScreen() {
   const user = useSession((state) => state.user);
+  const memberships = useSession((state) => state.memberships);
+  const switchOffice = useSession((state) => state.switchOffice);
   const logout = useSession((state) => state.logout);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState('');
 
-  const links: { title: string; description: string; target: () => void; adminOnly?: boolean }[] = [
-    { title: 'Tasks', description: 'Case tasks, overdue filters and completion.', target: () => router.push('/tasks') },
-    { title: 'Clients', description: 'Client register and client cases.', target: () => router.push('/clients') },
+  const handleSwitch = async (officeId: string) => {
+    setSwitchingId(officeId);
+    setSwitchError('');
+    try {
+      await switchOffice(officeId);
+      router.replace('/(tabs)');
+    } catch (err) {
+      setSwitchError(errorMessage(err));
+    } finally {
+      setSwitchingId(null);
+    }
+  };
+
+  const workspaceLinks = [
+    { title: 'Tasks', description: 'Deadlines, priorities, and overdue tracking.', target: () => router.push('/tasks') },
+    { title: 'Clients', description: 'Client directory and linked case records.', target: () => router.push('/clients') },
+    { title: 'Day summary', description: 'Totals and proceedings register by date.', target: () => router.push(`/summary/${todayISO()}`) },
+  ];
+
+  const adminLinks = [
     {
-      title: 'Day summary',
-      description: 'Totals and table for any date.',
-      target: () => router.push(`/summary/${todayISO()}`),
+      title: 'Invitations & onboarding',
+      description: 'Invite staff, resend or revoke tokens, and review signup requests.',
+      target: () => router.push('/admin/invitations'),
     },
-    {
-      title: 'Users',
-      description: 'Create staff and change roles.',
-      target: () => router.push('/admin/users'),
-      adminOnly: true,
-    },
-    {
-      title: 'Reference data',
-      description: 'Courts, case types, stages, hearing purposes.',
-      target: () => router.push('/admin/reference'),
-      adminOnly: true,
-    },
+    { title: 'Users', description: 'Office staff accounts, status, and role assignments.', target: () => router.push('/admin/users') },
+    { title: 'Reference data', description: 'Courts, case types, stages, and hearing purposes.', target: () => router.push('/admin/reference') },
   ];
 
   return (
     <Screen>
-      <ThemedView style={styles.header}>
-        <ThemedText type="title">More</ThemedText>
+      <View style={styles.header}>
+        <ThemedText type="title">Workspace</ThemedText>
         <ThemedText type="muted">{user ? `${user.fullName} · ${user.email}` : ''}</ThemedText>
-        {user ? <Badge label={user.role} tone="navy" /> : null}
-      </ThemedView>
+        <View style={styles.badges}>
+          {user ? <Badge label={user.role} tone="gold" /> : null}
+          {user?.officeName ? <Badge label={user.officeName} tone="neutral" /> : null}
+        </View>
+      </View>
 
-      {links
-        .filter((link) => !link.adminOnly || isAdmin(user))
-        .map((link) => (
-          <Pressable key={link.title} accessibilityRole="button" onPress={link.target}>
-            <Card style={styles.linkCard}>
-              <ThemedText type="cardTitle" style={styles.linkTitle}>{link.title}</ThemedText>
+      {memberships.length > 1 ? (
+        <>
+          <SectionTitle>Switch office</SectionTitle>
+          {switchError ? <ThemedText style={styles.error}>{switchError}</ThemedText> : null}
+          <View style={styles.panel}>
+            {memberships.map((m) => {
+              const current = m.officeId === user?.officeId;
+              return (
+                <View key={m.membershipId} style={styles.row}>
+                  <View style={styles.rowMeta}>
+                    <ThemedText type="cardTitle">{m.officeName}</ThemedText>
+                    <Badge label={m.role} tone={current ? 'success' : 'gold'} />
+                  </View>
+                  {current ? (
+                    <Badge label="Active" tone="success" />
+                  ) : (
+                    <ThemedButton
+                      title={switchingId === m.officeId ? 'Switching…' : 'Switch'}
+                      variant="secondary"
+                      small
+                      disabled={switchingId !== null}
+                      onPress={() => void handleSwitch(m.officeId)}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
+
+      <SectionTitle>Records</SectionTitle>
+      <View style={styles.panel}>
+        {workspaceLinks.map((link) => (
+          <Pressable
+            key={link.title}
+            accessibilityRole="button"
+            onPress={link.target}
+            style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+          >
+            <View style={styles.rowMeta}>
+              <ThemedText type="cardTitle">{link.title}</ThemedText>
               <ThemedText type="muted">{link.description}</ThemedText>
-            </Card>
+            </View>
+            <ThemedText style={styles.arrow}>→</ThemedText>
           </Pressable>
         ))}
+      </View>
+
+      {isAdmin(user) ? (
+        <>
+          <SectionTitle>Administration</SectionTitle>
+          <View style={styles.panel}>
+            {adminLinks.map((link) => (
+              <Pressable
+                key={link.title}
+                accessibilityRole="button"
+                onPress={link.target}
+                style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+              >
+                <View style={styles.rowMeta}>
+                  <ThemedText type="cardTitle">{link.title}</ThemedText>
+                  <ThemedText type="muted">{link.description}</ThemedText>
+                </View>
+                <ThemedText style={styles.arrow}>→</ThemedText>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       <SectionTitle>Session</SectionTitle>
       <View style={styles.actions}>
-        <ThemedButton title="Sign out" variant="danger" onPress={() => void logout()} />
+        <ThemedButton
+          title="Sign out"
+          variant="danger"
+          small
+          onPress={() => {
+            void logout().then(() => router.replace('/login'));
+          }}
+        />
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { gap: Spacing.xs },
-  linkCard: { borderRadius: Radius.m, backgroundColor: Palette.surface, borderColor: Palette.border },
-  linkTitle: { color: Palette.navy },
-  actions: { paddingTop: Spacing.s },
+  header: { gap: 6 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.s },
+  panel: {
+    backgroundColor: Workspace.surface,
+    borderWidth: 1,
+    borderColor: Workspace.border,
+    borderRadius: Radius.sharp,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.m,
+    paddingHorizontal: Spacing.l,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: Workspace.borderSubtle,
+  },
+  rowPressed: { backgroundColor: Workspace.surfaceHover },
+  rowMeta: { flex: 1, gap: 3 },
+  arrow: { fontFamily: Fonts.mono, color: Workspace.brass },
+  actions: { flexDirection: 'row', paddingTop: 4 },
+  error: { color: Workspace.danger, fontSize: 13 },
 });

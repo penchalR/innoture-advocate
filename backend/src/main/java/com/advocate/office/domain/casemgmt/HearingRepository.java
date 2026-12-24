@@ -12,6 +12,8 @@ public interface HearingRepository extends JpaRepository<Hearing, UUID> {
 
     List<Hearing> findByOfficeIdAndCaseIdOrderByHearingDateAsc(UUID officeId, UUID caseId);
 
+    List<Hearing> findByOfficeIdAndCaseIdInOrderByHearingDateAsc(UUID officeId, List<UUID> caseIds);
+
     List<Hearing> findByOfficeIdAndCaseIdOrderByHearingDateDesc(UUID officeId, UUID caseId);
 
     Optional<Hearing> findByOfficeIdAndId(UUID officeId, UUID id);
@@ -26,6 +28,9 @@ public interface HearingRepository extends JpaRepository<Hearing, UUID> {
 
     List<Hearing> findByOfficeIdAndHearingDateGreaterThanEqualAndStatusOrderByHearingDateAsc(
             UUID officeId, LocalDate date, String status);
+
+    Optional<Hearing> findFirstByOfficeIdAndCaseIdAndStatusAndHearingDateGreaterThanEqualOrderByHearingDateAsc(
+            UUID officeId, UUID caseId, String status, LocalDate date);
 
     long countByOfficeIdAndHearingDateAndStatusNot(UUID officeId, LocalDate date, String status);
 

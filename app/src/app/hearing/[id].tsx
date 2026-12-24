@@ -1,24 +1,41 @@
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { ThemedButton } from '@/components/themed-touchable';
-import { SelectField, TextField } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Chip, ChipRow, Screen, SelectField, TextField } from '@/components/ui';
+import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
-import { useRecordProceedings, useReference, type HearingProceedingsBody } from '@/lib/queries';
+import {
+  useRecordProceedings,
+  useReference,
+  useRescheduleHearing,
+  type HearingProceedingsBody,
+} from '@/lib/queries';
 import { hearingUpdateSchema, zodMessage, type HearingUpdateValues } from '@/lib/schemas';
 import { OUTCOME_OPTIONS } from '@/lib/types';
 
 export default function HearingUpdateScreen() {
-  const { id, caseNumber, caseTitle } = useLocalSearchParams<{ id: string; caseNumber?: string; caseTitle?: string }>();
+  const { id, caseId, caseNumber, caseTitle, hearingDate, hearingStatus } = useLocalSearchParams<{
+    id: string;
+    caseId?: string;
+    caseNumber?: string;
+    caseTitle?: string;
+    hearingDate?: string;
+    hearingStatus?: string;
+  }>();
   const hearingId = id ?? '';
   const reference = useReference();
   const recordProceedings = useRecordProceedings();
+  const rescheduleHearing = useRescheduleHearing();
+
+  const [mode, setMode] = useState<'proceedings' | 'reschedule'>('proceedings');
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [newDate, setNewDate] = useState('');
+  const [reason, setReason] = useState('');
 
   const { control, handleSubmit, setError } = useForm<HearingUpdateValues>({
     defaultValues: {
@@ -36,14 +53,22 @@ export default function HearingUpdateScreen() {
     },
   });
 
-  const advocateOptions = (reference.data?.advocates ?? []).map((item) => ({
-    value: item.id,
-    label: item.fullName,
-  }));
+  const advocateOptions = (reference.data?.advocates ?? []).map((item) => ({ value: item.id, label: item.fullName }));
   const stageOptions = (reference.data?.stages ?? []).map((item) => ({ value: item.id, label: item.name }));
   const purposeOptions = (reference.data?.purposes ?? []).map((item) => ({ value: item.id, label: item.name }));
 
-  const submit = handleSubmit(async (rawValues) => {
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else if (caseId) {
+      router.replace(`/case/${caseId}`);
+    } else {
+      router.replace('/(tabs)/diary');
+    }
+  };
+
+  const submitProceedings = handleSubmit(async (rawValues) => {
+    setSubmitError('');
     const parsed = hearingUpdateSchema.safeParse(rawValues);
     if (!parsed.success) {
       setError('proceedings', { message: zodMessage(parsed.error) ?? 'Please review the form.' });
@@ -65,110 +90,180 @@ export default function HearingUpdateScreen() {
         remarks: parsed.data.remarks,
       };
       await recordProceedings.mutateAsync({ hearingId, body });
-      Alert.alert('Hearing updated', 'Proceedings recorded successfully.');
-      router.back();
+      goBack();
     } catch (error) {
-      Alert.alert('Could not record proceedings', errorMessage(error));
+      setSubmitError(errorMessage(error));
     } finally {
       setBusy(false);
     }
   });
 
+  const submitReschedule = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate.trim())) {
+      setSubmitError('Enter a valid new hearing date (YYYY-MM-DD).');
+      return;
+    }
+    setSubmitError('');
+    setBusy(true);
+    try {
+      await rescheduleHearing.mutateAsync({
+        hearingId,
+        hearingDate: newDate.trim(),
+        reason: reason.trim() || undefined,
+      });
+      goBack();
+    } catch (error) {
+      setSubmitError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canReschedule = !hearingStatus || hearingStatus === 'SCHEDULED';
+
   return (
-    <ThemedView style={styles.page}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <ThemedText type="title">Hearing update</ThemedText>
-          <ThemedText type="muted">{caseNumber ?? hearingId}</ThemedText>
-          {caseTitle ? <ThemedText type="small">{caseTitle}</ThemedText> : null}
+    <Screen>
+      <View style={styles.topRow}>
+        <ThemedButton title="← Back" variant="ghost" small onPress={goBack} />
+      </View>
+
+      <View style={styles.header}>
+        <ThemedText style={styles.mono}>{caseNumber ?? hearingId}{hearingDate ? ` · ${hearingDate}` : ''}</ThemedText>
+        <ThemedText type="title">Hearing</ThemedText>
+        {caseTitle ? <ThemedText type="muted">{caseTitle}</ThemedText> : null}
+      </View>
+
+      <ChipRow>
+        <Chip label="Record proceedings" active={mode === 'proceedings'} onPress={() => { setMode('proceedings'); setSubmitError(''); }} />
+        {canReschedule ? (
+          <Chip label="Reschedule date" active={mode === 'reschedule'} onPress={() => { setMode('reschedule'); setSubmitError(''); }} />
+        ) : null}
+      </ChipRow>
+
+      {submitError ? (
+        <View style={styles.errorBox}>
+          <ThemedText style={styles.errorText}>{submitError}</ThemedText>
         </View>
+      ) : null}
 
-        <Controller
-          control={control}
-          name="attendedAdvocateId"
-          render={({ field: { value, onChange } }) => (
-            <SelectField label="Attended advocate" options={advocateOptions} value={value ?? ''} onChange={onChange} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="proceedings"
-          render={({ field: { value, onChange }, fieldState }) => (
-            <TextField label="Proceedings *" value={value ?? ''} onChangeText={onChange} multiline error={fieldState.error?.message} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="courtDirections"
-          render={({ field: { value, onChange } }) => (
-            <TextField label="Court directions" value={value ?? ''} onChangeText={onChange} multiline />
-          )}
-        />
-        <Controller
-          control={control}
-          name="outcome"
-          render={({ field: { value, onChange }, fieldState }) => (
-            <SelectField label="Outcome *" options={OUTCOME_OPTIONS} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="stageId"
-          render={({ field: { value, onChange } }) => (
-            <SelectField label="Case stage after hearing" options={stageOptions} value={value ?? ''} onChange={onChange} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="nextHearingDate"
-          render={({ field: { value, onChange }, fieldState }) => (
-            <TextField label="Next hearing date" value={value ?? ''} onChangeText={onChange} hint="YYYY-MM-DD; leave blank if not fixed" error={fieldState.error?.message} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="nextHearingPurposeId"
-          render={({ field: { value, onChange } }) => (
-            <SelectField label="Next hearing purpose" options={purposeOptions} value={value ?? ''} onChange={onChange} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="documentsRequired"
-          render={({ field: { value, onChange } }) => (
-            <TextField label="Documents required" value={value ?? ''} onChangeText={onChange} multiline />
-          )}
-        />
-        <Controller
-          control={control}
-          name="filingDeadline"
-          render={({ field: { value, onChange }, fieldState }) => (
-            <TextField label="Filing deadline" value={value ?? ''} onChangeText={onChange} hint="YYYY-MM-DD" error={fieldState.error?.message} />
-          )}
-        />
-        <Controller
-          control={control}
-          name="followUpActions"
-          render={({ field: { value, onChange } }) => (
-            <TextField label="Follow-up actions" value={value ?? ''} onChangeText={onChange} multiline />
-          )}
-        />
-        <Controller
-          control={control}
-          name="remarks"
-          render={({ field: { value, onChange } }) => (
-            <TextField label="Remarks" value={value ?? ''} onChangeText={onChange} multiline />
-          )}
-        />
-
-        <ThemedButton title={busy ? 'Saving…' : 'Record proceedings'} onPress={() => void submit()} disabled={busy} />
-      </ScrollView>
-    </ThemedView>
+      {mode === 'proceedings' ? (
+        <View style={styles.sheet}>
+          <Controller
+            control={control}
+            name="attendedAdvocateId"
+            render={({ field: { value, onChange } }) => (
+              <SelectField label="Attended advocate" options={advocateOptions} value={value ?? ''} onChange={onChange} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="outcome"
+            render={({ field: { value, onChange }, fieldState }) => (
+              <SelectField label="Outcome *" options={OUTCOME_OPTIONS} value={value ?? ''} onChange={onChange} allowClear={false} error={fieldState.error?.message} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="proceedings"
+            render={({ field: { value, onChange }, fieldState }) => (
+              <TextField label="Proceedings *" value={value ?? ''} onChangeText={onChange} multiline error={fieldState.error?.message} placeholder="Summary of what transpired in court" />
+            )}
+          />
+          <Controller
+            control={control}
+            name="courtDirections"
+            render={({ field: { value, onChange } }) => (
+              <TextField label="Court directions" value={value ?? ''} onChangeText={onChange} multiline />
+            )}
+          />
+          <Controller
+            control={control}
+            name="stageId"
+            render={({ field: { value, onChange } }) => (
+              <SelectField label="Stage after hearing" options={stageOptions} value={value ?? ''} onChange={onChange} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="nextHearingDate"
+            render={({ field: { value, onChange }, fieldState }) => (
+              <TextField label="Next hearing date" value={value ?? ''} onChangeText={onChange} placeholder="YYYY-MM-DD" hint="Leave blank if not yet fixed" error={fieldState.error?.message} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="nextHearingPurposeId"
+            render={({ field: { value, onChange } }) => (
+              <SelectField label="Next hearing purpose" options={purposeOptions} value={value ?? ''} onChange={onChange} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="documentsRequired"
+            render={({ field: { value, onChange } }) => (
+              <TextField label="Documents required" value={value ?? ''} onChangeText={onChange} multiline />
+            )}
+          />
+          <Controller
+            control={control}
+            name="filingDeadline"
+            render={({ field: { value, onChange }, fieldState }) => (
+              <TextField label="Filing deadline" value={value ?? ''} onChangeText={onChange} placeholder="YYYY-MM-DD" error={fieldState.error?.message} />
+            )}
+          />
+          <Controller
+            control={control}
+            name="followUpActions"
+            render={({ field: { value, onChange } }) => (
+              <TextField label="Follow-up actions" value={value ?? ''} onChangeText={onChange} multiline />
+            )}
+          />
+          <Controller
+            control={control}
+            name="remarks"
+            render={({ field: { value, onChange } }) => (
+              <TextField label="Remarks" value={value ?? ''} onChangeText={onChange} multiline />
+            )}
+          />
+          <View style={styles.endRow}>
+            <ThemedButton title={busy ? 'Saving…' : 'Record proceedings'} variant="primary" onPress={() => void submitProceedings()} disabled={busy} />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.sheet}>
+          <ThemedText type="muted">
+            Reschedule updates this scheduled listing and maintains the case&apos;s next hearing date and audit log.
+          </ThemedText>
+          <TextField label="New hearing date *" value={newDate} onChangeText={setNewDate} placeholder="YYYY-MM-DD" />
+          <TextField label="Reason for reschedule" value={reason} onChangeText={setReason} multiline placeholder="e.g. Judge on leave / adjourned on request" />
+          <View style={styles.endRow}>
+            <ThemedButton title={busy ? 'Updating…' : 'Reschedule hearing'} variant="primary" onPress={() => void submitReschedule()} disabled={busy} />
+          </View>
+        </View>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
-  content: { padding: Spacing.l, gap: Spacing.l, paddingBottom: Spacing.xl * 2 },
-  header: { gap: Spacing.xs },
+  topRow: { flexDirection: 'row' },
+  header: { gap: 3 },
+  mono: { fontFamily: Fonts.mono, fontSize: 12, color: Workspace.brass },
+  sheet: {
+    backgroundColor: Workspace.surface,
+    borderWidth: 1,
+    borderColor: Workspace.border,
+    borderRadius: Radius.sharp,
+    padding: Spacing.xl,
+    gap: Spacing.m,
+  },
+  endRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: Spacing.xs },
+  errorBox: {
+    backgroundColor: Workspace.dangerBg,
+    borderWidth: 1,
+    borderColor: Workspace.dangerBorder,
+    borderRadius: Radius.sharp,
+    padding: Spacing.m,
+  },
+  errorText: { color: Workspace.danger, fontSize: 13 },
 });

@@ -1,6 +1,6 @@
 import { StyleSheet, View, type ViewProps } from 'react-native';
 
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing, Workspace } from '@/constants/theme';
 
 export interface ThemedViewProps extends ViewProps {
   surface?: 'page' | 'card' | 'soft';
@@ -13,18 +13,20 @@ export function ThemedView({ surface = 'page', style, ...rest }: ThemedViewProps
 const styles = StyleSheet.create({
   page: {
     flex: 1,
-    backgroundColor: Palette.background,
+    backgroundColor: Workspace.canvas,
   },
   card: {
-    backgroundColor: Palette.background,
-    borderColor: Palette.border,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.l,
-    padding: Spacing.m,
+    backgroundColor: Workspace.surface,
+    borderColor: Workspace.border,
+    borderWidth: 1,
+    borderRadius: Radius.sharp,
+    padding: Spacing.l,
   },
   soft: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.m,
+    backgroundColor: Workspace.surfaceSubtle,
+    borderColor: Workspace.borderSubtle,
+    borderWidth: 1,
+    borderRadius: Radius.sharp,
     padding: Spacing.m,
   },
 });

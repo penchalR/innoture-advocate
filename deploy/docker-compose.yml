@@ -1,0 +1,62 @@
+# Local & staging reference stack for VakeelDesk (PostgreSQL 17 + ClamAV clamd + Backend).
+# Never commit real secrets; copy and inject secrets via environment variables or Secret Manager.
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: vakeeldesk
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d vakeeldesk"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  clamav:
+    image: clamav/clamav:stable
+    ports:
+      - "127.0.0.1:3310:3310"
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: gcp
+      DB_URL: jdbc:postgresql://postgres:5432/vakeeldesk
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (openssl rand -base64 48)}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      APP_MALWARE_SCANNER: clamav
+      APP_MALWARE_REQUIRE_CLEAN: "true"
+      APP_MALWARE_CLAMAV_HOST: clamav
+      APP_MALWARE_CLAMAV_PORT: "3310"
+      APP_PDF_LIBREOFFICE_BINARY: /usr/bin/soffice
+      APP_AI_WORKER_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - documents:/documents
+
+volumes:
+  pgdata:
+  documents:

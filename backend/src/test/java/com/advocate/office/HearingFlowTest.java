@@ -203,4 +203,143 @@ class HearingFlowTest extends AbstractApiTest {
         long todaysItems = objectMapper.readTree(diaryJson(LocalDate.now())).get("items").size();
         assertThat(dash.get("todaysHearings").asLong()).isEqualTo(todaysItems);
     }
+
+    @Test
+    void nextHearingDateUsesEarliestUpcomingScheduledHearingAndExcludesPastDates() throws Exception {
+        UUID courtId = createCourt("Next Hearing Rule Court");
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        LocalDate day5 = LocalDate.now().plusDays(5);
+        LocalDate day12 = LocalDate.now().plusDays(12);
+
+        // Creating a case with a past firstHearingDate must not set nextHearingDate to the past date.
+        UUID caseId = createCase(adminToken, courtId, yesterday, null);
+        var self = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(self.get("nextHearingDate").isNull()).isTrue();
+        assertThat(pendingJson()).contains(self.get("internalRef").asText());
+
+        // Scheduling two upcoming hearings selects the earliest date.
+        perform(post("/api/v1/cases/" + caseId + "/hearings"), adminToken,
+                Map.of("hearingDate", day12.toString(), "hearingPurposeId", PURPOSE_APPEARANCE.toString()))
+                .andExpect(status().isOk());
+        perform(post("/api/v1/cases/" + caseId + "/hearings"), adminToken,
+                Map.of("hearingDate", day5.toString(), "hearingPurposeId", PURPOSE_APPEARANCE.toString()))
+                .andExpect(status().isOk());
+        self = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(self.get("nextHearingDate").asText()).isEqualTo(day5.toString());
+
+        // Rescheduling the earliest hearing after day12 shifts nextHearingDate to day12.
+        UUID day5HearingId = hearingIdOn(day5, caseId);
+        perform(post("/api/v1/hearings/" + day5HearingId + "/reschedule"), adminToken,
+                Map.of("hearingDate", day12.plusDays(3).toString(), "reason", "court holiday"))
+                .andExpect(status().isOk());
+        self = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(self.get("nextHearingDate").asText()).isEqualTo(day12.toString());
+    }
+
+    @Test
+    void caseStatusTransitionMatrixAndDisposedNextHearingRulesAreEnforced() throws Exception {
+        UUID courtId = createCourt("Status Matrix Court");
+        LocalDate upcoming = LocalDate.now().plusDays(15);
+        UUID caseId = createCase(adminToken, courtId, upcoming, null);
+        UUID pastHearingId = hearingIdOn(upcoming, caseId);
+
+        // Allowed transitions among active states.
+        for (String target : new String[]{"STAYED", "RESERVED", "ACTIVE"}) {
+            perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                    Map.of("status", target)).andExpect(status().isOk());
+        }
+
+        // Unknown status is rejected.
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                Map.of("status", "UNKNOWN_STATUS")).andExpect(status().isBadRequest());
+
+        // DISPOSED clears nextHearingDate and blocks scheduling via proceedings.
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                Map.of("status", "DISPOSED")).andExpect(status().isOk());
+        var disposed = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(disposed.get("nextHearingDate").isNull()).isTrue();
+
+        perform(post("/api/v1/hearings/" + pastHearingId + "/proceedings"), adminToken,
+                Map.of("proceedings", "Attempt to schedule while disposed", "outcome", "ADJOURNED",
+                        "nextHearingDate", upcoming.plusDays(10).toString()))
+                .andExpect(status().isConflict());
+
+        // From DISPOSED, only ACTIVE is allowed.
+        for (String denied : new String[]{"STAYED", "RESERVED", "CLOSED", "DISPOSED"}) {
+            perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                    Map.of("status", denied)).andExpect(status().isBadRequest());
+        }
+
+        // Reopening to ACTIVE recalculates nextHearingDate from existing upcoming SCHEDULED hearing.
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        var reopened = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(reopened.get("nextHearingDate").asText()).isEqualTo(upcoming.toString());
+
+        // CLOSED clears nextHearingDate, archives case, and only permits reopening to ACTIVE.
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                Map.of("status", "CLOSED")).andExpect(status().isOk());
+        var closed = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(closed.get("nextHearingDate").isNull()).isTrue();
+        for (String denied : new String[]{"STAYED", "RESERVED", "DISPOSED", "CLOSED"}) {
+            perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                    Map.of("status", denied)).andExpect(status().isBadRequest());
+        }
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/cases/" + caseId + "/status"), adminToken,
+                Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        var reopenedFromClosed = objectMapper.readTree(getJson("/api/v1/cases/" + caseId, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(reopenedFromClosed.get("status").asText()).isEqualTo("ACTIVE");
+        assertThat(reopenedFromClosed.get("nextHearingDate").asText()).isEqualTo(upcoming.toString());
+    }
+
+    @Test
+    void sameDayAndCatchUpPastNextHearingProceedingsAreAllowed() throws Exception {
+        UUID courtId = createCourt("Same Day Rule Court");
+        LocalDate today = LocalDate.now();
+        UUID sameDayCase = createCase(adminToken, courtId, today, null);
+        UUID todayHearingId = hearingIdOn(today, sameDayCase);
+
+        // Recording today's proceedings with nextHearingDate == today succeeds without duplicating the slot.
+        perform(post("/api/v1/hearings/" + todayHearingId + "/proceedings"), adminToken,
+                Map.of("proceedings", "Called in morning, pass over to afternoon",
+                        "outcome", "ADJOURNED", "nextHearingDate", today.toString()))
+                .andExpect(status().isOk());
+        int todayCount = 0;
+        var todayItems = objectMapper.readTree(diaryJson(today)).get("items");
+        for (int i = 0; i < todayItems.size(); i++) {
+            if (sameDayCase.toString().equals(todayItems.get(i).get("caseId").asText())) {
+                todayCount++;
+            }
+        }
+        assertThat(todayCount).isEqualTo(1);
+
+        // Catch-up: recording a past hearing with a past nextHearingDate succeeds and keeps nextHearingDate null.
+        LocalDate dayMinus5 = today.minusDays(5);
+        LocalDate dayMinus2 = today.minusDays(2);
+        UUID catchUpCase = createCase(adminToken, courtId, dayMinus5, null);
+        UUID oldHearingId = hearingIdOn(dayMinus5, catchUpCase);
+        perform(post("/api/v1/hearings/" + oldHearingId + "/proceedings"), adminToken,
+                Map.of("proceedings", "Catch-up entry", "outcome", "ADJOURNED",
+                        "nextHearingDate", dayMinus2.toString()))
+                .andExpect(status().isOk());
+        var catchUpSelf = objectMapper.readTree(getJson("/api/v1/cases/" + catchUpCase, adminToken)
+                .getResponse().getContentAsString()).get("self");
+        assertThat(catchUpSelf.get("nextHearingDate").isNull()).isTrue();
+        assertThat(hearingIdOn(dayMinus2, catchUpCase)).isNotNull();
+    }
 }

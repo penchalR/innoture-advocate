@@ -1,8 +1,11 @@
 package com.advocate.office.domain.task;
 
 import com.advocate.office.common.ApiException;
+import com.advocate.office.common.BusinessClock;
+import com.advocate.office.common.CurrentUser;
 import com.advocate.office.domain.audit.AuditService;
 import com.advocate.office.domain.auth.UserRepository;
+import com.advocate.office.domain.casemgmt.CaseEntity;
 import com.advocate.office.domain.casemgmt.CaseRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -30,24 +33,34 @@ public class TaskService {
         this.audit = audit;
     }
 
-    public List<Task> list(UUID officeId, String status, boolean overdueOnly, UUID caseId) {
+    public List<Task> list(CurrentUser actor, String status, boolean overdueOnly, UUID caseId) {
+        if (caseId != null) {
+            requireCaseAccess(actor, caseId);
+        }
+        List<Task> base;
         if (overdueOnly) {
-            return tasks.findByOfficeIdAndStatusInAndDueDateLessThanOrderByDueDateAsc(
-                    officeId, List.of("OPEN", "IN_PROGRESS"), LocalDate.now());
+            base = tasks.findByOfficeIdAndStatusInAndDueDateLessThanOrderByDueDateAsc(
+                    actor.officeId(), List.of("OPEN", "IN_PROGRESS"), BusinessClock.today());
+        } else if (status != null && !status.isBlank()) {
+            base = tasks.findByOfficeIdAndStatusOrderByDueDateAsc(actor.officeId(), status);
+        } else {
+            base = caseId == null
+                    ? tasks.findByOfficeIdOrderByDueDateAsc(actor.officeId())
+                    : tasks.findByOfficeIdAndCaseIdOrderByDueDateAsc(actor.officeId(), caseId);
         }
-        if (status != null && !status.isBlank()) {
-            List<Task> filtered = tasks.findByOfficeIdAndStatusOrderByDueDateAsc(officeId, status);
-            return caseId == null ? filtered : filtered.stream().filter(t -> caseId.equals(t.getCaseId())).toList();
-        }
-        List<Task> all = caseId == null
-                ? tasks.findByOfficeIdOrderByDueDateAsc(officeId)
-                : tasks.findByOfficeIdAndCaseIdOrderByDueDateAsc(officeId, caseId);
-        return all;
+        return base.stream()
+                .filter(t -> caseId == null || caseId.equals(t.getCaseId()))
+                .filter(t -> status == null || status.isBlank() || status.equals(t.getStatus()))
+                .filter(t -> !"ADVOCATE".equals(actor.role())
+                        || t.getCaseId() == null
+                        || cases.findByOfficeIdAndId(actor.officeId(), t.getCaseId())
+                                .map(c -> actor.id().equals(c.getAssignedAdvocateId())).orElse(false))
+                .toList();
     }
 
     @Transactional
-    public Task create(UUID officeId, UUID caseId, String title, UUID assignedToId, LocalDate dueDate,
-                      String priority, UUID actorId) {
+    public Task create(CurrentUser actor, UUID caseId, String title, UUID assignedToId, LocalDate dueDate,
+                      String priority) {
         if (title == null || title.isBlank()) {
             throw ApiException.badRequest("title is required");
         }
@@ -55,16 +68,15 @@ public class TaskService {
             throw ApiException.badRequest("priority must be NORMAL, HIGH or URGENT");
         }
         if (caseId != null) {
-            cases.findByOfficeIdAndId(officeId, caseId)
-                    .orElseThrow(() -> ApiException.notFound("Case not found"));
+            requireCaseAccess(actor, caseId);
         }
         if (assignedToId != null) {
-            users.findByOfficeIdAndId(officeId, assignedToId)
+            users.findByOfficeIdAndId(actor.officeId(), assignedToId)
                     .orElseThrow(() -> ApiException.badRequest("Unknown assignee"));
         }
         Task task = new Task();
         task.setId(UUID.randomUUID());
-        task.setOfficeId(officeId);
+        task.setOfficeId(actor.officeId());
         task.setCaseId(caseId);
         task.setTitle(title.trim());
         task.setAssignedToId(assignedToId);
@@ -75,15 +87,54 @@ public class TaskService {
         task.setCreatedAt(now);
         task.setUpdatedAt(now);
         Task saved = tasks.save(task);
-        audit.record(officeId, "task", saved.getId().toString(), "create", actorId,
+        audit.record(actor.officeId(), "task", saved.getId().toString(), "create", actor.id(),
                 java.util.Map.of("title", saved.getTitle()));
         return saved;
     }
 
     @Transactional
-    public Task patch(UUID officeId, UUID taskId, String status, String completionRemarks, UUID actorId) {
-        Task task = tasks.findByOfficeIdAndId(officeId, taskId)
+    public Task patch(CurrentUser actor, UUID taskId, String status, String completionRemarks) {
+        return update(actor, taskId, status, completionRemarks, null, null, null, null, false, null, false);
+    }
+
+    @Transactional
+    public Task update(CurrentUser actor, UUID taskId, String status, String completionRemarks,
+                       String title, LocalDate dueDate, String priority,
+                       UUID assignedToId, boolean updateAssignee,
+                       UUID caseId, boolean updateCase) {
+        Task task = tasks.findByOfficeIdAndId(actor.officeId(), taskId)
                 .orElseThrow(() -> ApiException.notFound("Task not found"));
+        if (task.getCaseId() != null) {
+            requireCaseAccess(actor, task.getCaseId());
+        }
+        if (updateCase) {
+            if (caseId != null) {
+                requireCaseAccess(actor, caseId);
+            }
+            task.setCaseId(caseId);
+        }
+        if (title != null) {
+            if (title.isBlank()) {
+                throw ApiException.badRequest("title cannot be blank");
+            }
+            task.setTitle(title.trim());
+        }
+        if (dueDate != null) {
+            task.setDueDate(dueDate);
+        }
+        if (priority != null) {
+            if (!PRIORITIES.contains(priority)) {
+                throw ApiException.badRequest("priority must be NORMAL, HIGH or URGENT");
+            }
+            task.setPriority(priority);
+        }
+        if (updateAssignee) {
+            if (assignedToId != null) {
+                users.findByOfficeIdAndId(actor.officeId(), assignedToId)
+                        .orElseThrow(() -> ApiException.badRequest("Unknown assignee"));
+            }
+            task.setAssignedToId(assignedToId);
+        }
         if (status != null) {
             if (!STATUSES.contains(status)) {
                 throw ApiException.badRequest("status must be OPEN, IN_PROGRESS, DONE or CANCELLED");
@@ -95,8 +146,32 @@ public class TaskService {
         }
         task.setUpdatedAt(LocalDateTime.now());
         Task saved = tasks.save(task);
-        audit.record(officeId, "task", saved.getId().toString(), "update", actorId,
+        audit.record(actor.officeId(), "task", saved.getId().toString(), "update", actor.id(),
                 java.util.Map.of("status", saved.getStatus()));
         return saved;
+    }
+
+    @Transactional
+    public void delete(CurrentUser actor, UUID taskId) {
+        Task task = tasks.findByOfficeIdAndId(actor.officeId(), taskId)
+                .orElseThrow(() -> ApiException.notFound("Task not found"));
+        if (task.getCaseId() != null) {
+            requireCaseAccess(actor, task.getCaseId());
+        }
+        if ("ASSISTANT".equals(actor.role())) {
+            throw ApiException.forbidden("Assistants may not delete tasks");
+        }
+        tasks.delete(task);
+        audit.record(actor.officeId(), "task", taskId.toString(), "delete", actor.id(),
+                java.util.Map.of("title", task.getTitle()));
+    }
+
+    private CaseEntity requireCaseAccess(CurrentUser actor, UUID caseId) {
+        CaseEntity entity = cases.findByOfficeIdAndId(actor.officeId(), caseId)
+                .orElseThrow(() -> ApiException.notFound("Case not found"));
+        if ("ADVOCATE".equals(actor.role()) && !actor.id().equals(entity.getAssignedAdvocateId())) {
+            throw ApiException.forbidden("Advocates may access tasks only for assigned cases");
+        }
+        return entity;
     }
 }

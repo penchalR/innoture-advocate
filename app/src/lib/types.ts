@@ -22,18 +22,65 @@ export type TaskPriority = 'NORMAL' | 'HIGH' | 'URGENT';
 
 export type CasePriority = 'NORMAL' | 'HIGH' | 'URGENT';
 
+export interface MembershipView {
+  membershipId: string;
+  officeId: string;
+  officeName: string;
+  userId: string;
+  role: Role;
+  active: boolean;
+}
+
 export interface AuthUser {
   webAccess?: 'GRANTED' | 'REVOKED' | 'PENDING' | 'UNAVAILABLE' | 'MANUAL' | null;
   id: string;
+  officeId?: string | null;
+  officeName?: string | null;
   fullName: string;
   email: string;
   role: Role;
   active?: boolean;
+  memberships?: MembershipView[] | null;
 }
 
 export interface LoginResponse {
-  token: string;
-  user: AuthUser;
+  token: string | null;
+  user: AuthUser | null;
+  officeSelectionRequired?: boolean;
+  selectionToken?: string | null;
+  memberships?: MembershipView[];
+}
+
+export interface InvitationView {
+  id: string;
+  officeId: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED' | string;
+  invitedBy: string;
+  expiresAt: string;
+  acceptedAt?: string | null;
+  revokedAt?: string | null;
+  createdAt: string;
+  deliveryStatus?: 'PENDING' | 'SENT' | 'DEV_ONLY' | 'FAILED' | 'NOT_CONFIGURED' | string | null;
+  deliveryError?: string | null;
+  resentCount?: number;
+  devToken?: string | null;
+}
+
+export interface SignupRequestView {
+  id: string;
+  officeName: string;
+  contactName: string;
+  contactEmail: string;
+  phone?: string | null;
+  state?: string | null;
+  notes?: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  createdAt: string;
+  provisionedOfficeId?: string | null;
+  initialInvitation?: InvitationView | null;
 }
 
 export interface RefItem {
@@ -148,7 +195,156 @@ export interface DocumentMeta {
   fileName?: string | null;
   contentType?: string | null;
   sizeBytes?: number | null;
+  sha256?: string | null;
+  extractionStatus?: 'NOT_PROCESSED' | 'EXTRACTED' | 'OCR_REQUIRED' | 'FAILED' | string | null;
+  scanStatus?: 'SCAN_PENDING' | 'SCANNING' | 'CLEAN' | 'INFECTED' | 'SCAN_FAILED' | 'SCANNER_UNAVAILABLE' | string | null;
+  scanEngine?: string | null;
+  scanReason?: string | null;
+  scannedAt?: string | null;
+  versionNumber?: number | null;
+  replacesDocumentId?: string | null;
+  supersededByDocumentId?: string | null;
+  archivedAt?: string | null;
+  retentionPolicyDays?: number | null;
+  approvedAt?: string | null;
   uploadedAt?: string | null;
+}
+
+export interface ExtractionSegment {
+  locationType: 'PAGE' | 'PARAGRAPH' | string;
+  locationIndex: number;
+  text: string;
+}
+
+export interface DocumentExtractionView {
+  id: string;
+  documentId: string;
+  status: 'EXTRACTED' | 'OCR_REQUIRED' | 'FAILED' | 'PARSER_UNAVAILABLE' | string;
+  segmentCount: number;
+  charCount: number;
+  warningCode?: string | null;
+  warningMessage?: string | null;
+  extractedAt?: string | null;
+  segments: ExtractionSegment[];
+}
+
+export interface LegalTemplate {
+  id: string;
+  docType: 'AFFIDAVIT' | 'LEGAL_NOTICE' | string;
+  jurisdiction: string;
+  language: 'en' | 'te' | 'hi' | string;
+  templateVersion: string;
+  approvalStatus: 'UNAPPROVED_STARTER' | 'ADVOCATE_APPROVED' | string;
+  title: string;
+  requiredFields: string[];
+  sections: { key: string; heading: string }[];
+}
+
+export interface SourceRef {
+  documentId: string;
+  locationType?: 'PAGE' | 'PARAGRAPH' | string | null;
+  locationIndex?: number | null;
+  excerpt?: string | null;
+  claimType?: string | null;
+  verificationStatus?: string | null;
+}
+
+export interface SourceRefStatus {
+  documentId: string;
+  availability: 'ACTIVE' | 'DELETED' | 'PURGED_OR_MISSING' | string;
+}
+
+export interface DraftSection {
+  key: string;
+  heading: string;
+  content: string;
+}
+
+export interface DraftVersion {
+  id: string;
+  versionNumber: number;
+  title: string;
+  sections: DraftSection[];
+  sourceRefs: SourceRef[];
+  sourceRefStatuses?: SourceRefStatus[];
+  missingInfo: string[];
+  reviewNotes?: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface DraftView {
+  id: string;
+  caseId?: string | null;
+  templateId?: string | null;
+  sourceJobId?: string | null;
+  docType: string;
+  language: string;
+  title: string;
+  status: 'DRAFT' | 'REVIEWED' | 'APPROVED' | string;
+  currentVersion: number;
+  versionLock: number;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  latest?: DraftVersion | null;
+}
+
+export interface SummaryVersion {
+  id: string;
+  versionNumber: number;
+  content: Record<string, unknown>;
+  sourceRefs: SourceRef[];
+  sourceRefStatuses?: SourceRefStatus[];
+  coverage?: Record<string, unknown>;
+  warnings: string[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SummaryView {
+  id: string;
+  caseId?: string | null;
+  sourceJobId?: string | null;
+  summaryType: string;
+  language: string;
+  title: string;
+  status: 'DRAFT' | 'REVIEWED' | 'APPROVED' | string;
+  currentVersion: number;
+  versionLock: number;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  latest?: SummaryVersion | null;
+}
+
+export interface ApprovalHistoryRow {
+  id: string;
+  resourceType: 'DRAFT' | 'SUMMARY' | string;
+  resourceId: string;
+  approvedVersion: number;
+  versionLock: number;
+  approvedBy: string;
+  approvedAt: string;
+}
+
+export interface AiJobView {
+  id: string;
+  caseId?: string | null;
+  operationType: 'DRAFT' | 'SUMMARY' | string;
+  status: 'QUEUED' | 'RUNNING' | 'RETRY_WAIT' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | string;
+  attemptCount: number;
+  maxAttempts: number;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  resultType?: 'DRAFT' | 'SUMMARY' | string | null;
+  resultRef?: string | null;
+  executionUncertain?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
 }
 
 export interface CaseNote {

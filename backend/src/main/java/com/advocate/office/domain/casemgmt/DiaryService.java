@@ -1,5 +1,6 @@
 package com.advocate.office.domain.casemgmt;
 
+import com.advocate.office.common.BusinessClock;
 import com.advocate.office.domain.auth.User;
 import com.advocate.office.domain.auth.UserRepository;
 import com.advocate.office.domain.client.Client;
@@ -55,25 +56,25 @@ public class DiaryService {
 
     public DiaryDay diary(UUID officeId, LocalDate date, String groupBy) {
         List<Hearing> dayHearings = hearings.findByOfficeIdAndHearingDateOrderByHearingTimeAsc(officeId, date);
-        List<DiaryItem> items = new ArrayList<>();
-        for (Hearing hearing : dayHearings) {
-            items.add(item(officeId, hearing));
-        }
+        List<DiaryItem> items = buildItems(officeId, dayHearings);
         List<DiaryGroup> groups = groups(officeId, items, groupBy);
         return new DiaryDay(date, items, groups);
     }
 
     public List<DiaryItem> pendingUpdates(UUID officeId) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = BusinessClock.today();
         List<Hearing> overdue = hearings.findByOfficeIdAndStatusAndHearingDateLessThanEqualOrderByHearingDateAsc(
                 officeId, "SCHEDULED", today);
-        List<DiaryItem> items = new ArrayList<>();
-        for (Hearing hearing : overdue) {
-            if (!proceedings.existsByHearingId(hearing.getId())) {
-                items.add(item(officeId, hearing));
-            }
+        if (overdue.isEmpty()) {
+            return List.of();
         }
-        return items;
+        Set<UUID> recordedIds = new HashSet<>();
+        for (HearingProceedings record : proceedings.findByOfficeIdAndHearingIdInOrderByRecordedAtDesc(
+                officeId, overdue.stream().map(Hearing::getId).toList())) {
+            recordedIds.add(record.getHearingId());
+        }
+        List<Hearing> missing = overdue.stream().filter(h -> !recordedIds.contains(h.getId())).toList();
+        return buildItems(officeId, missing);
     }
 
     public record AwaitingItem(UUID caseId, String internalRef, String caseNumber, String title,
@@ -81,7 +82,7 @@ public class DiaryService {
                                String stageName, String clientName) {}
 
     public List<AwaitingItem> awaitingNextDate(UUID officeId) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = BusinessClock.today();
         List<AwaitingItem> result = new ArrayList<>();
         for (CaseEntity entity : cases.findByOfficeIdAndStatusAndArchivedFalse(officeId, "ACTIVE")) {
             List<Hearing> history = hearings.findByOfficeIdAndCaseIdOrderByHearingDateDesc(officeId, entity.getId());
@@ -157,41 +158,73 @@ public class DiaryService {
 
     public record DaySummary(DayTotals totals, List<DaySummaryRow> rows) {}
 
-    private DiaryItem item(UUID officeId, Hearing hearing) {
-        CaseEntity entity = cases.findByOfficeIdAndId(officeId, hearing.getCaseId()).orElse(null);
-        User advocate = entity == null || entity.getAssignedAdvocateId() == null
-                ? null
-                : users.findByOfficeIdAndId(officeId, entity.getAssignedAdvocateId()).orElse(null);
-        String previousRemarks = null;
-        Hearing previous = hearings.findFirstByOfficeIdAndCaseIdAndHearingDateLessThanOrderByHearingDateDesc(
-                officeId, hearing.getCaseId(), hearing.getHearingDate()).orElse(null);
-        if (previous != null) {
-            HearingProceedings record = proceedings.findByHearingId(previous.getId()).orElse(null);
-            if (record != null) {
-                previousRemarks = record.getRemarks() != null ? record.getRemarks() : record.getProceedings();
+    private List<DiaryItem> buildItems(UUID officeId, List<Hearing> sourceHearings) {
+        if (sourceHearings.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> caseIds = sourceHearings.stream().map(Hearing::getCaseId).distinct().toList();
+        Map<UUID, CaseEntity> caseById = new HashMap<>();
+        for (CaseEntity entity : cases.findByOfficeIdAndIdIn(officeId, caseIds)) {
+            caseById.put(entity.getId(), entity);
+        }
+        List<UUID> clientIds = caseById.values().stream()
+                .map(CaseEntity::getClientId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, Client> clientById = new HashMap<>();
+        if (!clientIds.isEmpty()) {
+            for (Client client : clients.findByOfficeIdAndIdIn(officeId, clientIds)) {
+                clientById.put(client.getId(), client);
             }
         }
-        Client client = entity == null || entity.getClientId() == null
-                ? null
-                : clients.findByOfficeIdAndId(officeId, entity.getClientId()).orElse(null);
-        return new DiaryItem(
-                hearing.getId(),
-                hearing.getCaseId(),
-                entity == null ? null : entity.getInternalRef(),
-                entity == null ? null : entity.getCaseNumber(),
-                entity == null ? null : entity.getTitle(),
-                entity == null || entity.getCourtId() == null ? null : reference.courtName(officeId, entity.getCourtId()),
-                hearing.getCourtHall(),
-                hearing.getHearingTime(),
-                hearing.getCauseListNo(),
-                client == null ? null : client.getFullName(),
-                client == null ? null : client.getMobile(),
-                entity == null ? null : reference.stageName(officeId, entity.getStageId()),
-                reference.purposeName(officeId, hearing.getHearingPurposeId()),
-                advocate == null ? null : advocate.getFullName(),
-                previousRemarks,
-                hearing.getStatus(),
-                proceedings.existsByHearingId(hearing.getId()));
+        List<UUID> advocateIds = caseById.values().stream()
+                .map(CaseEntity::getAssignedAdvocateId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, User> advocateById = new HashMap<>();
+        if (!advocateIds.isEmpty()) {
+            for (User advocate : users.findByOfficeIdAndIdIn(officeId, advocateIds)) {
+                advocateById.put(advocate.getId(), advocate);
+            }
+        }
+        Set<UUID> recordedIds = new HashSet<>();
+        for (HearingProceedings record : proceedings.findByOfficeIdAndHearingIdInOrderByRecordedAtDesc(
+                officeId, sourceHearings.stream().map(Hearing::getId).toList())) {
+            recordedIds.add(record.getHearingId());
+        }
+
+        List<DiaryItem> items = new ArrayList<>(sourceHearings.size());
+        for (Hearing hearing : sourceHearings) {
+            CaseEntity entity = caseById.get(hearing.getCaseId());
+            User advocate = entity == null || entity.getAssignedAdvocateId() == null
+                    ? null : advocateById.get(entity.getAssignedAdvocateId());
+            Client client = entity == null || entity.getClientId() == null
+                    ? null : clientById.get(entity.getClientId());
+            String previousRemarks = null;
+            Hearing previous = hearings.findFirstByOfficeIdAndCaseIdAndHearingDateLessThanOrderByHearingDateDesc(
+                    officeId, hearing.getCaseId(), hearing.getHearingDate()).orElse(null);
+            if (previous != null) {
+                HearingProceedings record = proceedings.findByHearingId(previous.getId()).orElse(null);
+                if (record != null) {
+                    previousRemarks = record.getRemarks() != null ? record.getRemarks() : record.getProceedings();
+                }
+            }
+            items.add(new DiaryItem(
+                    hearing.getId(),
+                    hearing.getCaseId(),
+                    entity == null ? null : entity.getInternalRef(),
+                    entity == null ? null : entity.getCaseNumber(),
+                    entity == null ? null : entity.getTitle(),
+                    entity == null || entity.getCourtId() == null ? null : reference.courtName(officeId, entity.getCourtId()),
+                    hearing.getCourtHall(),
+                    hearing.getHearingTime(),
+                    hearing.getCauseListNo(),
+                    client == null ? null : client.getFullName(),
+                    client == null ? null : client.getMobile(),
+                    entity == null ? null : reference.stageName(officeId, entity.getStageId()),
+                    reference.purposeName(officeId, hearing.getHearingPurposeId()),
+                    advocate == null ? null : advocate.getFullName(),
+                    previousRemarks,
+                    hearing.getStatus(),
+                    recordedIds.contains(hearing.getId())));
+        }
+        return items;
     }
 
     private List<DiaryGroup> groups(UUID officeId, List<DiaryItem> items, String groupBy) {

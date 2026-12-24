@@ -11,6 +11,8 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -41,8 +43,33 @@ public class LocalDiskStorage implements DocumentStorage {
     @Override
     public String put(String fileName, InputStream content) throws IOException {
         String key = UUID.randomUUID() + "-" + sanitize(fileName);
-        Files.copy(content, root.resolve(key), StandardCopyOption.REPLACE_EXISTING);
+        Path target = root.resolve(key).normalize();
+        if (!target.startsWith(root)) {
+            throw new IOException("Invalid storage key");
+        }
+        Files.copy(content, target, StandardCopyOption.REPLACE_EXISTING);
         return key;
+    }
+
+    @Override
+    public void delete(String storageKey) {
+        try {
+            deleteStrict(storageKey);
+        } catch (IOException ignored) {
+            // Best-effort cleanup; durable purge path uses deleteStrict().
+        }
+    }
+
+    @Override
+    public void deleteStrict(String storageKey) throws IOException {
+        if (storageKey == null || storageKey.isBlank()) {
+            return;
+        }
+        Path target = root.resolve(storageKey).normalize();
+        if (!target.startsWith(root)) {
+            throw new IOException("Invalid storage key");
+        }
+        Files.deleteIfExists(target);
     }
 
     @Override
@@ -62,7 +89,7 @@ public class LocalDiskStorage implements DocumentStorage {
     }
 
     public boolean verify(String documentId, String storageKey, long exp, String sig) {
-        if (exp < Instant.now().getEpochSecond()) {
+        if (sig == null || exp < Instant.now().getEpochSecond()) {
             return false;
         }
         return MessageDigest.isEqual(sig.getBytes(StandardCharsets.UTF_8),
@@ -71,10 +98,11 @@ public class LocalDiskStorage implements DocumentStorage {
 
     private String sign(String documentId, String storageKey, long exp) {
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update((documentId + "|" + storageKey + "|" + exp + "|").getBytes(StandardCharsets.UTF_8));
-            digest.update(signingSecret.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest.digest()).substring(0, 32);
+            // DEF-006: Use proper HMAC-SHA256 instead of raw SHA-256 concatenation.
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(signingSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] tag = mac.doFinal((documentId + "|" + storageKey + "|" + exp).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(tag).substring(0, 32);
         } catch (Exception ex) {
             throw new IllegalStateException("Unable to sign download URL", ex);
         }

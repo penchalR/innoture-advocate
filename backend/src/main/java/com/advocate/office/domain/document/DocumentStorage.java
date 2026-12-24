@@ -16,6 +16,17 @@ public interface DocumentStorage {
     /** Opens the stored content for streaming to the caller. */
     InputStream open(String storageKey) throws IOException;
 
+    /** Best-effort removal of a stored object (used to clean up failed DB saves). */
+    default void delete(String storageKey) {}
+
+    /**
+     * Strict removal that throws on I/O failure so durable cleanup queues can retry
+     * (DEF-022/DEF-023). Default delegates to {@link #delete(String)}.
+     */
+    default void deleteStrict(String storageKey) throws IOException {
+        delete(storageKey);
+    }
+
     /**
      * Produces a time-limited URL the backend can redirect to for downloads.
      */

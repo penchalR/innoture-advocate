@@ -1,45 +1,41 @@
 package com.advocate.office.config;
 
 import com.zaxxer.hikari.HikariDataSource;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 
-/** Keep local runs on the shared development endpoint, including the old dev profile. */
+/** Local startup never discovers cloud credentials or chooses a remote database. */
 @Configuration
 @Profile("!gcp & !test")
 public class LocalDatabase {
-    private static final String URL = "jdbc:postgresql://ep-curly-tooth-bihzfzfd.c-5.ap-southeast-1.aws.neon.tech:5432/neondb"
-            + "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory";
-
     @Bean
-    HikariDataSource localDataSource() throws IOException, InterruptedException {
+    HikariDataSource localDataSource(Environment environment) {
+        String url = environment.getProperty("LOCAL_DB_URL");
+        String user = environment.getProperty("LOCAL_DB_USERNAME");
+        String password = environment.getProperty("LOCAL_DB_PASSWORD");
+        validate(url, user, password);
+        if (environment.containsProperty("spring.flyway.url")) {
+            throw new IllegalStateException("Local Flyway must use LOCAL_DB_URL through the application datasource. Remove spring.flyway.url.");
+        }
         HikariDataSource pool = new HikariDataSource();
-        pool.setJdbcUrl(URL);
-        pool.setUsername(secret("advocate-db-user"));
-        pool.setPassword(secret("advocate-db-password"));
+        pool.setJdbcUrl(url);
+        pool.setUsername(user);
+        pool.setPassword(password);
         pool.setMaximumPoolSize(4);
         pool.setMinimumIdle(0);
         pool.setIdleTimeout(60000);
         return pool;
     }
 
-    private String secret(String name) throws IOException, InterruptedException {
-        Process command = new ProcessBuilder("gcloud", "--quiet", "--project=innoture-advocate-dev",
-                "secrets", "versions", "access", "latest", "--secret=" + name)
-                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        try {
-            if (!command.waitFor(30, TimeUnit.SECONDS) || command.exitValue() != 0) {
-                throw new IOException("Cannot read " + name + ". Check gcloud auth login and Secret Manager access.");
-            }
-            String value = new String(command.getInputStream().readAllBytes(), StandardCharsets.UTF_8).stripTrailing();
-            if (value.isBlank()) throw new IOException("Empty secret " + name);
-            return value;
-        } finally {
-            command.destroy();
+    static void validate(String url, String user, String password) {
+        if (url == null || user == null || user.isBlank() || password == null || password.isBlank()) {
+            throw new IllegalStateException("Set LOCAL_DB_URL, LOCAL_DB_USERNAME and LOCAL_DB_PASSWORD for an isolated local database. See docs/LOCAL_SETUP.md.");
+        }
+        // No URL options, alternate hosts or connection factories may redirect this connection.
+        if (!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]{1,5}/advocate_local")) {
+            throw new IllegalStateException("LOCAL_DB_URL must be jdbc:postgresql://127.0.0.1:<port>/advocate_local without URL options. Never tunnel a production database into this port.");
         }
     }
 }

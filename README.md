@@ -17,14 +17,13 @@ A multi-tenant Digital Advocate Diary and Case Management platform: case registe
 
 ## Quick start
 
-The local backend uses the same Neon Postgres database as Cloud Run (project `innoture-advocate-dev`, database `neondb`). Changes affect all users immediately. Each developer needs Google Cloud CLI access to the two database secrets described in [backend setup](backend/README.md). Sign in once per machine with `gcloud auth login`.
+Local startup requires an isolated loopback database configured through LOCAL_DB_URL, LOCAL_DB_USERNAME and LOCAL_DB_PASSWORD. Follow [isolated setup](docs/LOCAL_SETUP.md) and the current [implementation tracker](docs/IMPLEMENTATION_TRACKER.md). The launcher validates and migrates the local schema and provisions two fictional offices on first run.
 
 ```bash
-cd backend
-../tools/maven/bin/mvn spring-boot:run
+bash tools/local-setup.sh
 ```
 
-Sign in with an existing Advocate Office account. Local startup does not create users, run migrations or seed demo cases.
+Sign in as admin@vakeeldesk.test using the generated local password in backend/data/local-demo-password and select a fictional office.
 
 Open [Swagger](http://localhost:8080/swagger-ui/index.html) to inspect the API. Run tests separately with `../tools/maven/bin/mvn test` from `backend/`.
 

@@ -1,21 +1,18 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { ThemedButton } from '@/components/themed-touchable';
 import {
   Badge,
-  Card,
   EmptyView,
   ErrorView,
   LoadingView,
   Screen,
-  SectionTitle,
   SelectField,
   TextField,
 } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
 import { useCreateUser, useSyncWebAccess, useUpdateUser, useUsers } from '@/lib/queries';
 import { isAdmin, useSession } from '@/lib/session';
@@ -33,17 +30,9 @@ export default function UsersScreen() {
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const syncAccess = useSyncWebAccess();
+
   const [message, setMessage] = useState('');
-
-  function showAccess(account: AuthUser) {
-    const result = account.webAccess;
-    const detail = result === 'GRANTED' ? 'Google access granted. Allow a few minutes for it to take effect.'
-      : result === 'REVOKED' ? 'Direct Google access removed.'
-      : result === 'MANUAL' ? 'Google access requires manual setup.'
-      : 'Google access could not be confirmed. Check the account below and retry.';
-    setMessage(`${account.email} · ${detail}`);
-  }
-
+  const [errorMsg, setErrorMsg] = useState('');
   const [creating, setCreating] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -51,108 +40,70 @@ export default function UsersScreen() {
   const [role, setRole] = useState('ASSISTANT');
 
   if (!isAdmin(user)) {
-    return <EmptyView message="Only office administrators can manage users." />;
+    return (
+      <Screen>
+        <EmptyView message="Only office administrators can manage users." />
+      </Screen>
+    );
+  }
+
+  function showAccess(account: AuthUser) {
+    const result = account.webAccess;
+    const detail =
+      result === 'GRANTED'
+        ? 'Access granted.'
+        : result === 'REVOKED'
+          ? 'Direct access removed.'
+          : result === 'MANUAL'
+            ? 'Access managed separately.'
+            : 'Updated.';
+    setMessage(`${account.email} · ${detail}`);
+    setErrorMsg('');
   }
 
   const users: AuthUser[] = Array.isArray(usersQuery.data) ? usersQuery.data : [];
 
   return (
-    <Screen refresh={() => void usersQuery.refetch()}>
-      <ThemedView style={styles.header}>
-        <ThemedText type="title">Users</ThemedText>
-        <ThemedText type="muted">Active @innoture.co.in accounts get Google access to the development site automatically.</ThemedText>
-      </ThemedView>
-
-      {message ? <ThemedText>{message}</ThemedText> : null}
-      {usersQuery.isLoading ? <LoadingView label="Loading users…" /> : null}
-      {usersQuery.isError ? (
-        <ErrorView message={errorMessage(usersQuery.error)} onRetry={() => void usersQuery.refetch()} />
-      ) : null}
-
-      {users.map((item) => (
-        <Card key={item.id}>
-          <View style={styles.rowHeader}>
-            <ThemedText type="cardTitle">{item.fullName}</ThemedText>
-            <Badge label={item.role} tone={item.active === false ? 'danger' : 'navy'} />
-          </View>
-          <ThemedText type="muted">{item.email}</ThemedText>
-          {item.webAccess ? (
-            <ThemedText type="muted">
-              {item.webAccess === 'GRANTED' ? 'Google access granted'
-                : item.webAccess === 'REVOKED' ? 'Direct Google access removed'
-                : item.webAccess === 'MANUAL' ? 'Google access managed separately'
-                : item.webAccess === 'PENDING' ? 'Google access needs updating'
-                : 'Unable to verify Google access'}
-            </ThemedText>
-          ) : null}
-          {item.webAccess === 'PENDING' || item.webAccess === 'UNAVAILABLE' ? (
-            <ThemedButton title="Retry Google access" variant="secondary" small
-              disabled={syncAccess.isPending || updateUser.isPending}
-              onPress={async () => {
-                try {
-                  showAccess(await syncAccess.mutateAsync(item.id));
-                } catch (error) {
-                  setMessage(errorMessage(error));
-                }
-              }}
-            />
-          ) : null}
-          <View style={styles.actions}>
-            <ThemedButton
-              disabled={item.id === user?.id || updateUser.isPending || syncAccess.isPending}
-              title={item.active === false ? 'Activate' : 'Deactivate'}
-              variant="ghost"
-              small
-              onPress={async () => {
-                try {
-                  showAccess(await updateUser.mutateAsync({ id: item.id, body: { active: item.active === false } }));
-                } catch (error) {
-                  Alert.alert('Update failed', errorMessage(error));
-                }
-              }}
-            />
-            {ROLE_OPTIONS.filter((option) => option.value !== item.role).map((option) => (
-              <ThemedButton
-                key={option.value}
-                title={`Make ${option.label.toLowerCase()}`}
-                variant="ghost"
-                small
-                onPress={async () => {
-                  try {
-                    await updateUser.mutateAsync({ id: item.id, body: { role: option.value } });
-                  } catch (error) {
-                    Alert.alert('Update failed', errorMessage(error));
-                  }
-                }}
-              />
-            ))}
-          </View>
-        </Card>
-      ))}
-
-      <SectionTitle>New user</SectionTitle>
-      <Card>
+    <Screen wide refresh={() => void usersQuery.refetch()}>
+      <View style={styles.headerRow}>
+        <View style={styles.headerMeta}>
+          <ThemedText type="title">Users</ThemedText>
+          <ThemedText type="muted">Office staff accounts, active status, and role permissions.</ThemedText>
+        </View>
         <ThemedButton
-          title={creating ? 'Hide form' : 'Create user'}
-          variant="secondary"
+          title={creating ? 'Close form' : '+ Create user'}
+          variant="primary"
           small
-          onPress={() => setCreating(!creating)}
+          onPress={() => {
+            setCreating((v) => !v);
+            setErrorMsg('');
+          }}
         />
-        {creating ? (
-          <View style={styles.form}>
-            <TextField label="Full name *" value={fullName} onChangeText={setFullName} />
-            <TextField label="Email *" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
-            <TextField label="Password *" secureTextEntry value={password} onChangeText={setPassword} autoCapitalize="none" />
-            <SelectField label="Role" options={ROLE_OPTIONS} value={role} onChange={setRole} allowClear={false} />
+      </View>
+
+      {creating ? (
+        <View style={styles.formSheet}>
+          <ThemedText type="section">New staff account</ThemedText>
+          <View style={styles.formGrid}>
+            <View style={styles.flexOne}><TextField label="Full name *" value={fullName} onChangeText={setFullName} /></View>
+            <View style={styles.flexOne}><TextField label="Email *" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" /></View>
+          </View>
+          <View style={styles.formGrid}>
+            <View style={styles.flexOne}><TextField label="Initial password *" secureTextEntry value={password} onChangeText={setPassword} autoCapitalize="none" /></View>
+            <View style={styles.flexOne}><SelectField label="Role" options={ROLE_OPTIONS} value={role} onChange={setRole} allowClear={false} /></View>
+          </View>
+          <View style={styles.endRow}>
             <ThemedButton
-              title="Save user"
-              variant="gold"
+              title={createUser.isPending ? 'Saving…' : 'Save user'}
+              variant="primary"
               small
               disabled={createUser.isPending}
               onPress={async () => {
                 if (!fullName.trim() || !email.trim() || !password) {
+                  setErrorMsg('Full name, email, and password are required.');
                   return;
                 }
+                setErrorMsg('');
                 try {
                   const account = await createUser.mutateAsync({
                     fullName: fullName.trim(),
@@ -166,20 +117,99 @@ export default function UsersScreen() {
                   setEmail('');
                   setPassword('');
                 } catch (error) {
-                  Alert.alert('Could not create user', errorMessage(error));
+                  setErrorMsg(errorMessage(error));
                 }
               }}
             />
           </View>
-        ) : null}
-      </Card>
+        </View>
+      ) : null}
+
+      {message ? <View style={styles.okBox}><ThemedText style={styles.okText}>{message}</ThemedText></View> : null}
+      {errorMsg ? <View style={styles.errBox}><ThemedText style={styles.errText}>{errorMsg}</ThemedText></View> : null}
+      {usersQuery.isLoading ? <LoadingView label="Loading users…" /> : null}
+      {usersQuery.isError ? <ErrorView message={errorMessage(usersQuery.error)} onRetry={() => void usersQuery.refetch()} /> : null}
+
+      <View style={styles.ledger}>
+        {users.map((item) => (
+          <View key={item.id} style={styles.row}>
+            <View style={styles.main}>
+              <View style={styles.head}>
+                <ThemedText style={styles.name}>{item.fullName}</ThemedText>
+                <Badge label={item.role} tone="gold" />
+                {item.active === false ? <Badge label="Inactive" tone="danger" /> : <Badge label="Active" tone="success" />}
+              </View>
+              <ThemedText type="muted">{item.email}</ThemedText>
+            </View>
+            <View style={styles.actions}>
+              {item.webAccess === 'PENDING' || item.webAccess === 'UNAVAILABLE' ? (
+                <ThemedButton
+                  title="Retry access"
+                  variant="secondary"
+                  small
+                  disabled={syncAccess.isPending || updateUser.isPending}
+                  onPress={async () => {
+                    try {
+                      showAccess(await syncAccess.mutateAsync(item.id));
+                    } catch (error) {
+                      setErrorMsg(errorMessage(error));
+                    }
+                  }}
+                />
+              ) : null}
+              <ThemedButton
+                disabled={item.id === user?.id || updateUser.isPending || syncAccess.isPending}
+                title={item.active === false ? 'Activate' : 'Deactivate'}
+                variant={item.active === false ? 'secondary' : 'danger'}
+                small
+                onPress={async () => {
+                  try {
+                    showAccess(await updateUser.mutateAsync({ id: item.id, body: { active: item.active === false } }));
+                  } catch (error) {
+                    setErrorMsg(errorMessage(error));
+                  }
+                }}
+              />
+              {ROLE_OPTIONS.filter((option) => option.value !== item.role).map((option) => (
+                <ThemedButton
+                  key={option.value}
+                  title={`Make ${option.label}`}
+                  variant="ghost"
+                  small
+                  onPress={async () => {
+                    try {
+                      await updateUser.mutateAsync({ id: item.id, body: { role: option.value } });
+                      setMessage(`${item.email} role updated to ${option.label}.`);
+                      setErrorMsg('');
+                    } catch (error) {
+                      setErrorMsg(errorMessage(error));
+                    }
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+        ))}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { gap: Spacing.xs },
-  rowHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.s },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.s, paddingTop: Spacing.xs },
-  form: { gap: Spacing.l },
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: Spacing.m },
+  headerMeta: { gap: 2 },
+  formSheet: { backgroundColor: Workspace.surface, borderWidth: 1, borderColor: Workspace.border, borderRadius: Radius.sharp, padding: Spacing.xl, gap: Spacing.m },
+  formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.m },
+  flexOne: { flex: 1, minWidth: 200 },
+  endRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  okBox: { backgroundColor: Workspace.successBg, borderWidth: 1, borderColor: Workspace.successBorder, borderRadius: Radius.sharp, padding: Spacing.m },
+  okText: { color: Workspace.success, fontSize: 13 },
+  errBox: { backgroundColor: Workspace.dangerBg, borderWidth: 1, borderColor: Workspace.dangerBorder, borderRadius: Radius.sharp, padding: Spacing.m },
+  errText: { color: Workspace.danger, fontSize: 13 },
+  ledger: { backgroundColor: Workspace.surface, borderWidth: 1, borderColor: Workspace.border, borderRadius: Radius.sharp },
+  row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.m, paddingHorizontal: Spacing.l, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: Workspace.borderSubtle },
+  main: { flex: 1, minWidth: 220, gap: 3 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: Spacing.s, flexWrap: 'wrap' },
+  name: { fontSize: 14.5, fontWeight: '600', color: Workspace.ink },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.s },
 });

@@ -1,6 +1,7 @@
 package com.advocate.office.domain.casemgmt;
 
 import com.advocate.office.common.AuthContext;
+import com.advocate.office.common.BusinessClock;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +25,7 @@ public class DiaryController {
     public DiaryService.DiaryDay diary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false, defaultValue = "court") String groupBy) {
-        LocalDate target = date == null ? LocalDate.now() : date;
+        LocalDate target = date == null ? BusinessClock.today() : date;
         return diaryService.diary(authContext.currentUser().officeId(), target, groupBy);
     }
 
@@ -43,7 +44,7 @@ public class DiaryController {
     @GetMapping("/summary/day")
     public DiaryService.DaySummary daySummary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        LocalDate target = date == null ? LocalDate.now() : date;
+        LocalDate target = date == null ? BusinessClock.today() : date;
         return diaryService.daySummary(authContext.currentUser().officeId(), target);
     }
 

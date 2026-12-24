@@ -16,16 +16,18 @@ public interface CaseRepository extends JpaRepository<CaseEntity, UUID> {
             + "and (:pattern is null or lower(c.caseNumber) like :pattern or lower(c.cnrNo) like :pattern "
             + "or lower(c.internalRef) like :pattern or lower(c.title) like :pattern "
             + "or lower(c.oppositeParty) like :pattern "
-            + "or (c.clientId is not null and c.clientId in :clientIds)) "
+            + "or exists (select cl.id from Client cl where cl.officeId = :officeId and cl.id = c.clientId "
+            + "and (lower(cl.fullName) like :pattern or lower(cl.mobile) like :pattern "
+            + "or lower(cl.email) like :pattern))) "
             + "and (:status is null or c.status = :status) "
             + "and (:courtId is null or c.courtId = :courtId) "
             + "and (:caseTypeId is null or c.caseTypeId = :caseTypeId) "
             + "and (:advocateId is null or c.assignedAdvocateId = :advocateId) "
             + "and (:stageId is null or c.stageId = :stageId) "
             + "and (:priority is null or c.priority = :priority) "
-            + "order by c.createdAt desc")
+            + "order by c.createdAt desc, c.id desc")
     Page<CaseEntity> search(@Param("officeId") UUID officeId, @Param("pattern") String pattern,
-                            @Param("clientIds") List<UUID> clientIds, @Param("status") String status,
+                            @Param("status") String status,
                             @Param("courtId") UUID courtId, @Param("caseTypeId") UUID caseTypeId,
                             @Param("advocateId") UUID advocateId, @Param("stageId") UUID stageId,
                             @Param("priority") String priority, Pageable pageable);

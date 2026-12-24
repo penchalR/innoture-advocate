@@ -2,7 +2,7 @@
 
 Spring Boot 3.3 (Java 17) modular monolith implementing the MVP described in
 `docs/01-mvp-scope.md` … `docs/05-implementation-plan.md`. REST API under
-`/api/v1`, JWT auth, Flyway migrations, shared Neon PostgreSQL for development and isolated PostgreSQL for tests.
+`/api/v1`, JWT auth, Flyway migrations and isolated PostgreSQL for development and tests.
 
 ## Layout
 
@@ -36,15 +36,14 @@ Tests require PostgreSQL tools `initdb` and `pg_ctl` on PATH (PostgreSQL 17 test
 
 ## Running locally
 
-Install Java 17 and Google Cloud CLI. Each developer must sign in with an account that can access `advocate-db-user` and `advocate-db-password` in Secret Manager in `innoture-advocate-dev`. Scope Secret Manager Secret Accessor to these two secrets. An already authenticated developer can skip the login command.
+Install Java 17 and PostgreSQL tools. Follow [isolated local setup](../docs/LOCAL_SETUP.md). Explicit LOCAL_DB_URL, LOCAL_DB_USERNAME and LOCAL_DB_PASSWORD are required. Do not retrieve deployed credentials for local testing.
 
 ```bash
-gcloud auth login
 cd backend
-../tools/maven/bin/mvn spring-boot:run
+bash ../tools/local-setup.sh
 ```
 
-Default, local and dev launches connect over verified TLS to the shared Neon database `neondb`. Missing credentials or connectivity stop startup. The server binds to loopback and generates a fresh local signing key at startup. Sign in again after restarting. Use an existing office account. Cloud Run manages migrations and initial admin setup. Local database changes are shared immediately. Document binaries are still local under `uploads`, so use Cloud Run for shared document uploads.
+Default, local and dev launches accept only the configured local advocate_local database on 127.0.0.1. Missing or unsafe configuration stops startup. The explicit local launcher enables Flyway and idempotently provisions two fictional offices with an ordinary tenant administrator and sample records. The server binds to loopback and generates a fresh local signing key at startup. Local profile document binaries live under backend/data/local-uploads.
 
 Swagger UI is available at http://localhost:8080/swagger-ui/index.html.
 
@@ -61,7 +60,7 @@ Swagger UI is available at http://localhost:8080/swagger-ui/index.html.
 ```bash
 BASE=http://localhost:8080/api/v1
 
-# Supply a valid local session token. The following requests write shared data.
+# Supply a fictional local session token after running the local bootstrap.
 read -rs TOKEN
 
 # reference data (court ids, case types, stages, purposes)

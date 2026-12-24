@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "codex/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Build, Migrations & Tests (Java 17 / PG 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: vakeeldesk_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_only_not_prod_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Run Maven test suite
+        working-directory: backend
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/vakeeldesk_test
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: ci_only_not_prod_password
+        run: mvn -B test
+      - name: Package JAR (skip re-running tests)
+        working-directory: backend
+        run: mvn -B -DskipTests package
+
+  frontend:
+    name: Frontend Typecheck, Lint & Web Export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: TypeScript typecheck
+        working-directory: app
+        run: npx tsc --noEmit
+      - name: ESLint
+        working-directory: app
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npx eslint src/
+      - name: Build Expo web bundle
+        working-directory: app
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npx expo export --platform web --output-dir dist
+
+  security-and-sbom:
+    name: Dependency Vuln Scan, Secret Hygiene & SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Whitespace and conflict markers
+        run: git diff --check
+      - name: Ensure no accidental .env or private keys tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.|$)|\.pem$|\.p12$|\.jks$' | grep -v '\.env\.example$'; then
+            echo "Forbidden secret/env file tracked in git"
+            exit 1
+          fi
+      - name: Trivy filesystem CVE scan (CRITICAL/HIGH) + CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+      - name: Generate CycloneDX SBOM artifact
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          format: cyclonedx
+          output: vakeeldesk-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vakeeldesk-sbom
+          path: vakeeldesk-sbom.cdx.json
+
+  container-check:
+    name: Container Build Verification (no push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Verify Dockerfile builds cleanly with LibreOffice + Noto fonts
+        run: |
+          mkdir -p /tmp/ctx/web
+          touch /tmp/ctx/app.jar
+          cp deploy/Dockerfile /tmp/ctx/Dockerfile
+          docker build -t vakeeldesk-check:ci /tmp/ctx

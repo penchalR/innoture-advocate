@@ -119,4 +119,72 @@ class AuthAndRoleMatrixTest extends AbstractApiTest {
         perform(patch(uri), adminToken, Map.of("active", false)).andExpect(status().isOk());
         perform(post(uri + "/web-access"), token, Map.of()).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void roleChangeInvalidatesExistingJwtAndProtectedResponsesDisableCaching() throws Exception {
+        var staff = authService.createUser(OFFICE_ID, "Role change test",
+                "rolechange-" + UUID.randomUUID() + "@demo.in", "secret123", "ADVOCATE");
+        String oldToken = login(staff.getEmail(), "secret123");
+        String meBefore = getJson("/api/v1/auth/me", oldToken).getResponse().getHeader("Cache-Control");
+        assertThat(meBefore).contains("no-store");
+
+        // Demote ADVOCATE to ASSISTANT; the previously issued JWT must immediately stop working.
+        perform(patch("/api/v1/auth/users/" + staff.getId()), adminToken, Map.of("role", "ASSISTANT"))
+                .andExpect(status().isOk());
+        authed(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/auth/me"), oldToken)
+                .andExpect(status().isUnauthorized());
+
+        // Fresh login issues a token carrying the updated role.
+        String newToken = login(staff.getEmail(), "secret123");
+        String meAfter = getJson("/api/v1/auth/me", newToken).getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(meAfter).get("role").asText()).isEqualTo("ASSISTANT");
+    }
+
+    @Test
+    void malformedJsonAndInvalidUuidDoNotLeakInternalClassNames() throws Exception {
+        String malformed = mockMvc.perform(post("/api/v1/cases")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not-json"))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(malformed).contains("validation_error").doesNotContain("com.advocate").doesNotContain("jackson");
+
+        String badUuid = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/cases/not-a-uuid")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(badUuid).contains("validation_error").doesNotContain("java.util.UUID");
+    }
+
+    @Test
+    void repeatedFailedLoginsTriggerRateLimitAndCaseUpdateEnforcesOptimisticLock() throws Exception {
+        String email = "bruteforce-" + UUID.randomUUID() + "@example.test";
+        for (int i = 0; i < 10; i++) {
+            mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("email", email, "password", "wrong"))))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", email, "password", "wrong"))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.code").value("rate_limited"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.retryable").value(true));
+
+        UUID courtId = createCourt("Lock Court");
+        UUID caseId = createCase(adminToken, courtId, null, null);
+        String ok = perform(put("/api/v1/cases/" + caseId), adminToken,
+                Map.of("remarks", "v1", "expectedVersionLock", 0))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(ok).get("versionLock").asInt()).isEqualTo(1);
+
+        // Stale update with old versionLock=0 fails with 409 Conflict.
+        perform(put("/api/v1/cases/" + caseId), adminToken,
+                Map.of("remarks", "stale overwrite", "expectedVersionLock", 0))
+                .andExpect(status().isConflict());
+    }
 }

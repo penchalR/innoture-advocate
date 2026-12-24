@@ -1,6 +1,7 @@
 package com.advocate.office.domain.casemgmt;
 
 import com.advocate.office.common.ApiException;
+import com.advocate.office.common.BusinessClock;
 import com.advocate.office.domain.audit.AuditService;
 import com.advocate.office.domain.auth.UserRepository;
 import com.advocate.office.domain.reference.ReferenceService;
@@ -84,14 +85,7 @@ public class HearingService {
         hearing.setCreatedBy(actorId);
         hearing.setCreatedAt(LocalDateTime.now());
         Hearing saved = hearings.save(hearing);
-        if (entity.getNextHearingDate() == null || date.isBefore(entity.getNextHearingDate())) {
-            if (!date.isBefore(LocalDate.now())) {
-                entity.setNextHearingDate(date);
-            }
-        }
-        entity.setUpdatedBy(actorId);
-        entity.setUpdatedAt(LocalDateTime.now());
-        cases.save(entity);
+        refreshNextHearingDate(entity, actorId);
         audit.record(entity.getOfficeId(), "hearing", saved.getId().toString(), "schedule", actorId,
                 Map.of("caseId", entity.getId().toString(), "hearingDate", date.toString()));
         return saved;
@@ -109,6 +103,9 @@ public class HearingService {
         }
         CaseEntity entity = cases.findByOfficeIdAndId(officeId, hearing.getCaseId())
                 .orElseThrow(() -> ApiException.notFound("Case not found"));
+        if ("ADVOCATE".equals(role) && !actorId.equals(entity.getAssignedAdvocateId())) {
+            throw ApiException.forbidden("Advocates may reschedule hearings only for assigned cases");
+        }
         boolean collision = hearings.findByOfficeIdAndCaseIdOrderByHearingDateAsc(officeId, entity.getId())
                 .stream()
                 .anyMatch(h -> !h.getId().equals(hearing.getId())
@@ -194,6 +191,10 @@ public class HearingService {
             entity.setStatus("DISPOSED");
             entity.setNextHearingDate(null);
         } else if (command.nextHearingDate() != null) {
+            if ("DISPOSED".equals(entity.getStatus()) || "CLOSED".equals(entity.getStatus())
+                    || Boolean.TRUE.equals(entity.getArchived())) {
+                throw ApiException.conflict("Hearings cannot be scheduled for a disposed or closed case");
+            }
             boolean alreadyScheduled = hearings.existsByCaseIdAndHearingDateAndStatusNot(
                     entity.getId(), command.nextHearingDate(), "CANCELLED");
             if (!alreadyScheduled) {
@@ -209,9 +210,9 @@ public class HearingService {
                 next.setCreatedAt(LocalDateTime.now());
                 hearings.save(next);
             }
-            entity.setNextHearingDate(command.nextHearingDate());
+            refreshNextHearingDate(entity, actorId);
         } else {
-            entity.setNextHearingDate(null);
+            refreshNextHearingDate(entity, actorId);
         }
         entity.setUpdatedBy(actorId);
         entity.setUpdatedAt(LocalDateTime.now());
@@ -229,12 +230,17 @@ public class HearingService {
     }
 
     public void refreshNextHearingDate(CaseEntity entity, UUID actorId) {
-        LocalDate today = LocalDate.now();
-        List<Hearing> future = hearings.findByOfficeIdAndHearingDateGreaterThanEqualAndStatusOrderByHearingDateAsc(
-                entity.getOfficeId(), today, "SCHEDULED").stream()
-                .filter(h -> h.getCaseId().equals(entity.getId()))
-                .toList();
-        entity.setNextHearingDate(future.isEmpty() ? null : future.get(0).getHearingDate());
+        if ("DISPOSED".equals(entity.getStatus()) || "CLOSED".equals(entity.getStatus())
+                || Boolean.TRUE.equals(entity.getArchived())) {
+            entity.setNextHearingDate(null);
+        } else {
+            LocalDate today = BusinessClock.today();
+            entity.setNextHearingDate(
+                    hearings.findFirstByOfficeIdAndCaseIdAndStatusAndHearingDateGreaterThanEqualOrderByHearingDateAsc(
+                                    entity.getOfficeId(), entity.getId(), "SCHEDULED", today)
+                            .map(Hearing::getHearingDate)
+                            .orElse(null));
+        }
         entity.setUpdatedBy(actorId);
         entity.setUpdatedAt(LocalDateTime.now());
         cases.save(entity);

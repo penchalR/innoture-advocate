@@ -1,60 +1,75 @@
 import { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 
-import { Palette } from '@/constants/theme';
-import { isAuthError } from '@/lib/api';
+import { DesktopWorkspaceFrame } from '@/components/workspace-shell';
+import { Fonts, Noir, Workspace } from '@/constants/theme';
 import { useSession } from '@/lib/session';
+import { queryClient } from '@/lib/query-client';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: (failureCount, error) => !isAuthError(error) && failureCount < 2,
-      staleTime: 30_000,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+const AUTH_ROUTES = new Set([
+  '/login',
+  '/forgot-password',
+  '/select-office',
+  '/register',
+  '/accept-invite',
+]);
 
-// Inner layout reads session state so it always renders inside the
-// QueryClientProvider (required for TanStack Query hooks in screens).
 function AppStack() {
   const hydrate = useSession((state) => state.hydrate);
+  const user = useSession((state) => state.user);
+  const pathname = usePathname();
+  const isAuthScreen = AUTH_ROUTES.has(pathname) || !user;
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
+  const stack = (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: Noir.obsidianDeep },
+        headerTintColor: Noir.champagne,
+        headerTitleStyle: {
+          color: Noir.parchment,
+          fontFamily: Fonts.display,
+          fontSize: 22,
+          fontWeight: '400',
+        },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: isAuthScreen ? Noir.obsidian : Workspace.canvas },
+      }}
+    >
+      <Stack.Screen name="login" options={{ headerShown: false }} />
+      <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
+      <Stack.Screen name="select-office" options={{ headerShown: false }} />
+      <Stack.Screen name="register" options={{ headerShown: false }} />
+      <Stack.Screen name="accept-invite" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="case/[id]" options={{ headerShown: false, title: 'Case Record' }} />
+      <Stack.Screen name="case/new" options={{ headerShown: false, title: 'New Case' }} />
+      <Stack.Screen name="case/[id]/edit" options={{ headerShown: false, title: 'Edit Case' }} />
+      <Stack.Screen name="case/[id]/documents" options={{ headerShown: false, title: 'Case Documents' }} />
+      <Stack.Screen name="case/[id]/ai" options={{ headerShown: false, title: 'Drafting & Summary' }} />
+      <Stack.Screen name="hearing/[id]" options={{ headerShown: false, title: 'Hearing Proceedings' }} />
+      <Stack.Screen name="day/[date]" options={{ headerShown: false, title: 'Day Diary' }} />
+      <Stack.Screen name="diary/pending" options={{ headerShown: false, title: 'Pending Updates' }} />
+      <Stack.Screen name="diary/awaiting" options={{ headerShown: false, title: 'Awaiting Next Date' }} />
+      <Stack.Screen name="tasks" options={{ headerShown: false, title: 'Tasks' }} />
+      <Stack.Screen name="clients" options={{ headerShown: false, title: 'Clients' }} />
+      <Stack.Screen name="client/[id]" options={{ headerShown: false, title: 'Client' }} />
+      <Stack.Screen name="summary/[date]" options={{ headerShown: false, title: 'Day Summary' }} />
+      <Stack.Screen name="admin/users" options={{ headerShown: false, title: 'Users' }} />
+      <Stack.Screen name="admin/invitations" options={{ headerShown: false, title: 'Invitations & Onboarding' }} />
+      <Stack.Screen name="admin/reference" options={{ headerShown: false, title: 'Reference Data' }} />
+    </Stack>
+  );
+
   return (
     <>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: Palette.background },
-          headerTintColor: Palette.navy,
-          headerTitleStyle: { color: Palette.navy, fontWeight: '600' },
-          contentStyle: { backgroundColor: Palette.background },
-        }}
-      >
-        {/* login is always registered so the navigator can redirect to it */}
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="case/[id]" options={{ title: 'Case' }} />
-        <Stack.Screen name="case/new" options={{ title: 'New Case' }} />
-        <Stack.Screen name="case/[id]/edit" options={{ title: 'Edit Case' }} />
-        <Stack.Screen name="case/[id]/documents" options={{ title: 'Case Documents' }} />
-        <Stack.Screen name="hearing/[id]" options={{ title: 'Hearing Update' }} />
-        <Stack.Screen name="day/[date]" options={{ title: 'Day Diary' }} />
-        <Stack.Screen name="diary/pending" options={{ title: 'Pending Hearing Updates' }} />
-        <Stack.Screen name="diary/awaiting" options={{ title: 'Awaiting Next Date' }} />
-        <Stack.Screen name="tasks" options={{ title: 'Tasks' }} />
-        <Stack.Screen name="clients" options={{ title: 'Clients' }} />
-        <Stack.Screen name="client/[id]" options={{ title: 'Client' }} />
-        <Stack.Screen name="summary/[date]" options={{ title: 'Day Summary' }} />
-        <Stack.Screen name="admin/users" options={{ title: 'Users' }} />
-        <Stack.Screen name="admin/reference" options={{ title: 'Reference Data' }} />
-      </Stack>
+      <StatusBar style={isAuthScreen ? 'light' : 'dark'} />
+      {isAuthScreen ? stack : <DesktopWorkspaceFrame>{stack}</DesktopWorkspaceFrame>}
     </>
   );
 }

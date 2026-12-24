@@ -32,6 +32,9 @@ public class User {
     @Column(name = "active", nullable = false)
     private Boolean active;
 
+    @Column(name = "is_platform_admin", nullable = false)
+    private Boolean platformAdmin = false;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -92,6 +95,14 @@ public class User {
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    public Boolean getPlatformAdmin() {
+        return platformAdmin;
+    }
+
+    public void setPlatformAdmin(Boolean platformAdmin) {
+        this.platformAdmin = platformAdmin;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -55,9 +56,17 @@ public class ClientController {
         Client client = clientService.get(cu.officeId(), id);
         List<ClientCaseView> cases = caseRepository.findByOfficeIdAndClientIdAndArchivedFalse(cu.officeId(), id)
                 .stream()
+                .filter(c -> !"ADVOCATE".equals(cu.role()) || cu.id().equals(c.getAssignedAdvocateId()))
                 .map(c -> new ClientCaseView(c.getId(), c.getInternalRef(), c.getCaseNumber(), c.getTitle(), c.getStatus()))
                 .toList();
         return new ClientDetailView(view(client), cases);
+    }
+
+    @PutMapping("/{id}")
+    public ClientView update(@PathVariable UUID id, @Valid @RequestBody CreateClientRequest request) {
+        var cu = authContext.currentUser();
+        return view(clientService.update(cu.officeId(), id, request.fullName(), request.mobile(), request.email(),
+                request.address(), request.notes(), cu.id()));
     }
 
     private static ClientView view(Client c) {

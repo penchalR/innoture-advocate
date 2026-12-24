@@ -37,7 +37,7 @@ public class CaseController {
                           LocalDate filingDate, LocalDate registrationDate, UUID stageId, String stageName,
                           UUID assignedAdvocateId, String assignedAdvocate, String priority, String remarks,
                           String status, LocalDate nextHearingDate, LocalDate previousHearingDate,
-                          LocalDate filingDeadline) {}
+                          LocalDate filingDeadline, Integer versionLock) {}
 
     public record CreateCaseRequest(String caseNumber, Integer caseYear, String cnrNumber, UUID caseTypeId,
                                     String title, UUID courtId, String courtHall, String judgeName,
@@ -47,7 +47,7 @@ public class CaseController {
                                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate registrationDate,
                                     UUID stageId, UUID assignedAdvocateId, String priority, String remarks,
                                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate firstHearingDate,
-                                    UUID firstHearingPurposeId) {}
+                                    UUID firstHearingPurposeId, Integer expectedVersionLock) {}
 
     public record StatusPatchRequest(String status, String remarks) {}
 
@@ -58,7 +58,9 @@ public class CaseController {
                                  String nextPurposeName, String remarks) {}
 
     public record TaskView(UUID id, String title, String status, String priority, LocalDate dueDate) {}
-    public record DocumentView(UUID id, String fileName, String docType, Long sizeBytes) {}
+    public record DocumentView(UUID id, String fileName, String docType, Long sizeBytes,
+                               String extractionStatus, String scanStatus, Integer versionNumber,
+                               java.time.LocalDateTime archivedAt, UUID supersededByDocumentId) {}
 
     public record CaseDetail(CaseRow self, List<HearingView> hearings, ProceedingView latestProceedings,
                              List<TaskView> tasks, List<DocumentView> documents) {}
@@ -73,6 +75,7 @@ public class CaseController {
     private final CaseService caseService;
     private final HearingService hearingService;
     private final HearingProceedingsRepository proceedings;
+    private final HearingRepository hearings;
     private final AuthContext authContext;
     private final ReferenceService reference;
     private final UserRepository users;
@@ -81,12 +84,13 @@ public class CaseController {
     private final DocumentRepository documents;
 
     public CaseController(CaseService caseService, HearingService hearingService,
-                          HearingProceedingsRepository proceedings, AuthContext authContext,
-                          ReferenceService reference, UserRepository users, ClientRepository clients,
-                          TaskRepository tasks, DocumentRepository documents) {
+                          HearingProceedingsRepository proceedings, HearingRepository hearings,
+                          AuthContext authContext, ReferenceService reference, UserRepository users,
+                          ClientRepository clients, TaskRepository tasks, DocumentRepository documents) {
         this.caseService = caseService;
         this.hearingService = hearingService;
         this.proceedings = proceedings;
+        this.hearings = hearings;
         this.authContext = authContext;
         this.reference = reference;
         this.users = users;
@@ -108,7 +112,7 @@ public class CaseController {
         CurrentUser cu = authContext.currentUser();
         PageResponse<CaseEntity> result = caseService.search(cu.officeId(),
                 new CaseService.CaseFilters(q, status, courtId, caseTypeId, advocateId, stageId, priority, page, size));
-        return new PageResponse<>(result.content().stream().map(c -> row(cu.officeId(), c)).toList(),
+        return new PageResponse<>(rows(cu.officeId(), result.content()),
                 result.page(), result.size(), result.totalElements());
     }
 
@@ -122,7 +126,7 @@ public class CaseController {
     public CaseDetail detail(@PathVariable UUID id) {
         CurrentUser cu = authContext.currentUser();
         UUID officeId = cu.officeId();
-        CaseEntity entity = caseService.get(officeId, id);
+        CaseEntity entity = caseService.getAccessible(cu, id);
         List<Hearing> hearings = caseService.caseHearings(officeId, id);
 
         List<HearingView> hearingViews = new ArrayList<>();
@@ -147,8 +151,10 @@ public class CaseController {
         List<TaskView> taskViews = tasks.findByOfficeIdAndCaseIdOrderByDueDateAsc(officeId, id).stream()
                 .map(t -> new TaskView(t.getId(), t.getTitle(), t.getStatus(), t.getPriority(), t.getDueDate()))
                 .toList();
-        List<DocumentView> docViews = documents.findByOfficeIdAndCaseIdOrderByUploadedAtDesc(officeId, id).stream()
-                .map(d -> new DocumentView(d.getId(), d.getFileName(), d.getDocType(), d.getSizeBytes()))
+        List<DocumentView> docViews = documents.findByOfficeIdAndCaseIdAndDeletedAtIsNullOrderByUploadedAtDesc(officeId, id).stream()
+                .map(d -> new DocumentView(d.getId(), d.getFileName(), d.getDocType(), d.getSizeBytes(),
+                        d.getExtractionStatus(), d.getScanStatus(), d.getVersionNumber(),
+                        d.getArchivedAt(), d.getSupersededByDocumentId()))
                 .toList();
         return new CaseDetail(row(officeId, entity), hearingViews, latestProceedings, taskViews, docViews);
     }
@@ -169,7 +175,9 @@ public class CaseController {
 
     @GetMapping("/{id}/history")
     public List<CaseService.HistoryRow> history(@PathVariable UUID id) {
-        return caseService.history(authContext.currentUser().officeId(), id);
+        CurrentUser cu = authContext.currentUser();
+        caseService.getAccessible(cu, id);
+        return caseService.history(cu.officeId(), id);
     }
 
     @PostMapping("/{id}/hearings")
@@ -178,6 +186,7 @@ public class CaseController {
         if (!"ADMIN".equals(cu.role()) && !"ADVOCATE".equals(cu.role())) {
             throw ApiException.forbidden("Only administrators and advocates may schedule hearings");
         }
+        caseService.getAccessible(cu, id);
         Hearing hearing = hearingService.schedule(cu.officeId(), cu.role(), id,
                 new HearingService.ScheduleCommand(request.hearingDate(), request.hearingPurposeId(),
                         request.hearingTime(), request.courtHall(), request.causeListNo()), cu.id());
@@ -188,13 +197,16 @@ public class CaseController {
 
     @GetMapping("/{id}/notes")
     public List<NoteView> notes(@PathVariable UUID id) {
-        return caseService.notes(authContext.currentUser().officeId(), id).stream()
+        CurrentUser cu = authContext.currentUser();
+        caseService.getAccessible(cu, id);
+        return caseService.notes(cu.officeId(), id).stream()
                 .map(n -> new NoteView(n.getId(), n.getNote(), n.getCreatedAt())).toList();
     }
 
     @PostMapping("/{id}/notes")
     public NoteView addNote(@PathVariable UUID id, @Valid @RequestBody NoteRequest request) {
         CurrentUser cu = authContext.currentUser();
+        caseService.getAccessible(cu, id);
         CaseNote note = caseService.addNote(cu.officeId(), cu, id, request.note());
         return new NoteView(note.getId(), note.getNote(), note.getCreatedAt());
     }
@@ -204,50 +216,90 @@ public class CaseController {
                 r.title(), r.courtId(), r.courtHall(), r.judgeName(), r.clientId(), r.representingParty(),
                 r.oppositeParty(), r.oppositeAdvocate(), r.filingDate(), r.registrationDate(), r.stageId(),
                 r.assignedAdvocateId(), r.priority(), r.remarks(), r.firstHearingDate(),
-                r.firstHearingPurposeId());
+                r.firstHearingPurposeId(), r.expectedVersionLock());
+    }
+
+    private List<CaseRow> rows(UUID officeId, List<CaseEntity> list) {
+        if (list.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> caseIds = list.stream().map(CaseEntity::getId).toList();
+        List<UUID> clientIds = list.stream().map(CaseEntity::getClientId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Map<UUID, com.advocate.office.domain.client.Client> clientById = new java.util.HashMap<>();
+        if (!clientIds.isEmpty()) {
+            for (var cl : clients.findByOfficeIdAndIdIn(officeId, clientIds)) {
+                clientById.put(cl.getId(), cl);
+            }
+        }
+        List<UUID> advocateIds = list.stream().map(CaseEntity::getAssignedAdvocateId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Map<UUID, com.advocate.office.domain.auth.User> advocateById = new java.util.HashMap<>();
+        if (!advocateIds.isEmpty()) {
+            for (var u : users.findByOfficeIdAndIdIn(officeId, advocateIds)) {
+                advocateById.put(u.getId(), u);
+            }
+        }
+        // DEF-014: Batch-load hearings & proceedings for the entire page (2 queries instead of O(N)).
+        java.util.Map<UUID, List<Hearing>> hearingsByCase = new java.util.HashMap<>();
+        List<Hearing> pageHearings = hearings.findByOfficeIdAndCaseIdInOrderByHearingDateAsc(officeId, caseIds);
+        for (Hearing h : pageHearings) {
+            hearingsByCase.computeIfAbsent(h.getCaseId(), k -> new ArrayList<>()).add(h);
+        }
+        java.util.Map<UUID, HearingProceedings> procByHearing = new java.util.HashMap<>();
+        if (!pageHearings.isEmpty()) {
+            List<UUID> hIds = pageHearings.stream().map(Hearing::getId).toList();
+            for (HearingProceedings p : proceedings.findByOfficeIdAndHearingIdInOrderByRecordedAtDesc(officeId, hIds)) {
+                procByHearing.put(p.getHearingId(), p);
+            }
+        }
+        // Per-request reference name caches (4 bounded queries instead of 3*N).
+        ReferenceService.ReferenceBundle bundle = reference.bundle(officeId);
+        java.util.Map<UUID, String> caseTypeNames = new java.util.HashMap<>();
+        for (var t : bundle.caseTypes()) { caseTypeNames.put(t.getId(), t.getName()); }
+        java.util.Map<UUID, String> courtNames = new java.util.HashMap<>();
+        for (var co : bundle.courts()) { courtNames.put(co.getId(), co.getName()); }
+        java.util.Map<UUID, String> stageNames = new java.util.HashMap<>();
+        for (var st : bundle.stages()) { stageNames.put(st.getId(), st.getName()); }
+
+        LocalDate today = com.advocate.office.common.BusinessClock.today();
+        return list.stream().map(c -> {
+            var cl = c.getClientId() == null ? null : clientById.get(c.getClientId());
+            var adv = c.getAssignedAdvocateId() == null ? null : advocateById.get(c.getAssignedAdvocateId());
+            List<Hearing> caseH = hearingsByCase.getOrDefault(c.getId(), List.of());
+            LocalDate nextDate = null;
+            if (!"DISPOSED".equals(c.getStatus()) && !"CLOSED".equals(c.getStatus())
+                    && !Boolean.TRUE.equals(c.getArchived())) {
+                for (Hearing h : caseH) {
+                    if ("SCHEDULED".equals(h.getStatus()) && !h.getHearingDate().isBefore(today)) {
+                        nextDate = h.getHearingDate();
+                        break;
+                    }
+                }
+            }
+            LocalDate deadline = null;
+            for (int i = caseH.size() - 1; i >= 0; i--) {
+                HearingProceedings rec = procByHearing.get(caseH.get(i).getId());
+                if (rec != null && rec.getFilingDeadline() != null) {
+                    deadline = rec.getFilingDeadline();
+                    break;
+                }
+            }
+            return new CaseRow(c.getId(), c.getInternalRef(), c.getCaseNumber(), c.getCaseYear(), c.getCnrNo(),
+                    c.getCaseTypeId(), c.getCaseTypeId() == null ? null : caseTypeNames.get(c.getCaseTypeId()),
+                    c.getTitle(), c.getCourtId(), c.getCourtId() == null ? null : courtNames.get(c.getCourtId()),
+                    c.getCourtHall(), c.getJudgeName(),
+                    c.getClientId(), cl == null ? null : cl.getFullName(), cl == null ? null : cl.getMobile(),
+                    c.getRepresentingParty(), c.getOppositeParty(), c.getOppositeAdvocate(),
+                    c.getFilingDate(), c.getRegistrationDate(), c.getStageId(),
+                    c.getStageId() == null ? null : stageNames.get(c.getStageId()), c.getAssignedAdvocateId(),
+                    adv == null ? null : adv.getFullName(), c.getPriority(), c.getRemarks(),
+                    c.getStatus(), nextDate, c.getPreviousHearingDate(),
+                    deadline, c.getVersionLock());
+        }).toList();
     }
 
     private CaseRow row(UUID officeId, CaseEntity c) {
-        return new CaseRow(c.getId(), c.getInternalRef(), c.getCaseNumber(), c.getCaseYear(), c.getCnrNo(),
-                c.getCaseTypeId(), reference.caseTypeName(officeId, c.getCaseTypeId()), c.getTitle(),
-                c.getCourtId(), reference.courtName(officeId, c.getCourtId()), c.getCourtHall(), c.getJudgeName(),
-                c.getClientId(), clientName(officeId, c.getClientId()), clientMobile(officeId, c.getClientId()),
-                c.getRepresentingParty(), c.getOppositeParty(), c.getOppositeAdvocate(),
-                c.getFilingDate(), c.getRegistrationDate(), c.getStageId(),
-                reference.stageName(officeId, c.getStageId()), c.getAssignedAdvocateId(),
-                advocateName(officeId, c.getAssignedAdvocateId()), c.getPriority(), c.getRemarks(),
-                c.getStatus(), c.getNextHearingDate(), c.getPreviousHearingDate(),
-                filingDeadline(officeId, c.getId()));
-    }
-    private String clientMobile(UUID officeId, UUID clientId) {
-        if (clientId == null) {
-            return null;
-        }
-        return clients.findByOfficeIdAndId(officeId, clientId).map(c -> c.getMobile()).orElse(null);
-    }
-    /** Most recent filing deadline recorded on any hearing proceedings for the case. */
-    private LocalDate filingDeadline(UUID officeId, UUID caseId) {
-        List<Hearing> hearings = caseService.caseHearings(officeId, caseId);
-        for (int i = hearings.size() - 1; i >= 0; i--) {
-            HearingProceedings record = proceedings.findByHearingId(hearings.get(i).getId()).orElse(null);
-            if (record != null && record.getFilingDeadline() != null) {
-                return record.getFilingDeadline();
-            }
-        }
-        return null;
-    }
-
-    private String clientName(UUID officeId, UUID clientId) {
-        if (clientId == null) {
-            return null;
-        }
-        return clients.findByOfficeIdAndId(officeId, clientId).map(c -> c.getFullName()).orElse(null);
-    }
-
-    private String advocateName(UUID officeId, UUID userId) {
-        if (userId == null) {
-            return null;
-        }
-        return users.findByOfficeIdAndId(officeId, userId).map(u -> u.getFullName()).orElse(null);
+        return rows(officeId, List.of(c)).get(0);
     }
 }
