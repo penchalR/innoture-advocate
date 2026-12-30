@@ -53,7 +53,7 @@ export function FeatureIndex() {
               § 04 · Core Practice Modules
             </p>
             <h2
-              className="mt-3 font-display text-[clamp(2rem,4vw,3.1rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
+              className="mt-3 font-display text-[clamp(1.9rem,3.5vw,2.75rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
               style={{ textWrap: 'balance' }}
             >
               Everything your practice needs. In one place.
@@ -144,7 +144,7 @@ export function FeatureIndex() {
                 </span>
               </div>
 
-              <h3 className="mt-6 font-display text-[clamp(2rem,3.4vw,2.75rem)] leading-[1.08] text-parchment">
+              <h3 className="mt-6 font-display text-[clamp(1.85rem,3vw,2.5rem)] leading-[1.08] text-parchment">
                 {activeModule.title}
               </h3>
 

@@ -30,7 +30,7 @@ export function AboutSection({ onRequestDemo }: AboutSectionProps) {
             § 10 · About {BRAND_INFO.productName}
           </p>
           <h2
-            className="font-display text-[clamp(2rem,4vw,3.1rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
+            className="font-display text-[clamp(1.9rem,3.5vw,2.75rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
             style={{ textWrap: 'balance' }}
           >
             <span className="vd-text-mask">

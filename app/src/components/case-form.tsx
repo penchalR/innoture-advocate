@@ -3,10 +3,11 @@ import { Controller, useForm } from 'react-hook-form';
 
 import { ThemedButton } from '@/components/themed-touchable';
 import { ThemedText } from '@/components/themed-text';
-import { SelectField, TextField } from '@/components/ui';
+import { ErrorView, LoadingView, SelectField, TextField } from '@/components/ui';
 import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { caseFormSchema, zodMessage, type CaseFormValues } from '@/lib/schemas';
 import { useClients, useReference } from '@/lib/queries';
+import { errorMessage } from '@/lib/api';
 import { CASE_PRIORITY_OPTIONS, type ClientRecord, type Page } from '@/lib/types';
 
 export interface CaseFormProps {
@@ -72,7 +73,8 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
     const parsed = caseFormSchema.safeParse(rawValues);
     if (!parsed.success) {
       const message = zodMessage(parsed.error) ?? 'Please review the highlighted fields.';
-      setError('caseNumber', { message });
+      const field = parsed.error.issues[0]?.path[0] as keyof CaseFormValues | undefined;
+      setError(field ?? 'caseNumber', { message });
       return;
     }
     const values: Record<string, unknown> = { ...parsed.data };
@@ -90,6 +92,8 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
 
   return (
     <View style={styles.container}>
+      {reference.isLoading ? <LoadingView label="Loading office reference options…" /> : null}
+      {reference.isError ? <ErrorView message={errorMessage(reference.error)} onRetry={() => void reference.refetch()} /> : null}
       <View style={styles.section}>
         <ThemedText style={styles.sectionLabel}>Identification</ThemedText>
         <View style={gridStyle}>
@@ -106,8 +110,8 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
             <Controller
               control={control}
               name="caseYear"
-              render={({ field: { value, onChange } }) => (
-                <TextField label="Case year" value={String(value ?? '')} onChangeText={onChange} keyboardType="numeric" placeholder="2026" />
+              render={({ field: { value, onChange }, fieldState }) => (
+                <TextField label="Case year" value={String(value ?? '')} onChangeText={onChange} keyboardType="numeric" placeholder="2026" error={fieldState.error?.message} />
               )}
             />
           </View>
@@ -303,7 +307,7 @@ export function CaseForm({ initial, includeFirstHearing = false, submitLabel, on
           title={formState.isSubmitting ? 'Saving…' : submitLabel}
           variant="primary"
           onPress={() => void submit()}
-          disabled={formState.isSubmitting}
+          disabled={formState.isSubmitting || !reference.data}
         />
       </View>
     </View>

@@ -32,6 +32,16 @@ function buildQuery(query?: Record<string, QueryValue>): string {
 
 let sessionEpoch = 0;
 let sessionController = new AbortController();
+let onSessionExpired: (() => void) | undefined;
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login', '/auth/select-office', '/auth/password-reset/request',
+  '/auth/password-reset/confirm', '/public/signup-requests', '/public/invitations/accept',
+]);
+
+export function setSessionExpiredHandler(handler: () => void): void {
+  onSessionExpired = handler;
+}
 
 /** Advances the active session epoch and aborts all in-flight API requests. */
 export function resetRequestSession(): number {
@@ -73,6 +83,7 @@ interface RequestOptions {
   query?: Record<string, QueryValue>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  responseType?: 'json' | 'text' | 'blob';
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -86,7 +97,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   };
   try {
     const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
-    const token = await readToken();
+    const token = PUBLIC_AUTH_PATHS.has(path) ? null : await readToken();
     ensureSameSession();
     if (token) {
       headers.Authorization = `Bearer ${token}`;
@@ -114,6 +125,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     ensureSameSession();
 
     if (!response.ok) {
+      if (response.status === 401 && token) {
+        onSessionExpired?.();
+        throw new ApiError('SESSION_EXPIRED', statusMessage(401), 401);
+      }
       let code = `HTTP_${response.status}`;
       let message = '';
       try {
@@ -137,11 +152,19 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       throw new ApiError(code, message, response.status);
     }
 
-    if (response.status === 204) {
+    if (response.status === 204 && !options.responseType) {
       return undefined as T;
+    }
+    if (options.responseType === 'blob') {
+      const blob = await response.blob();
+      ensureSameSession();
+      return blob as T;
     }
     const text = await response.text();
     ensureSameSession();
+    if (options.responseType === 'text') {
+      return text as T;
+    }
     if (!text) {
       return undefined as T;
     }
@@ -181,36 +204,10 @@ export const api = {
     request<T>(path, { method: 'PATCH', body, signal }),
   delete: <T>(path: string, signal?: AbortSignal) =>
     request<T>(path, { method: 'DELETE', signal }),
-  getText: async (path: string, query?: Record<string, QueryValue>, signal?: AbortSignal): Promise<string> => {
-    const token = await readToken();
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-    const response = await fetch(`${BASE}${path}${buildQuery(query)}`, { headers, signal });
-    if (!response.ok) {
-      throw new ApiError(`HTTP_${response.status}`, statusMessage(response.status), response.status);
-    }
-    return response.text();
-  },
-  getBlob: async (path: string, query?: Record<string, QueryValue>, signal?: AbortSignal): Promise<Blob> => {
-    const token = await readToken();
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-    const response = await fetch(`${BASE}${path}${buildQuery(query)}`, { headers, signal });
-    if (!response.ok) {
-      let code = `HTTP_${response.status}`;
-      let message = '';
-      try {
-        const raw = await response.text();
-        if (raw) {
-          const parsed = JSON.parse(raw) as { code?: string; message?: string };
-          code = parsed.code ?? code;
-          message = parsed.message ?? '';
-        }
-      } catch {
-        // ignore body parse errors
-      }
-      throw new ApiError(code, message || statusMessage(response.status), response.status);
-    }
-    return response.blob();
-  },
+  getText: (path: string, query?: Record<string, QueryValue>, signal?: AbortSignal) =>
+    request<string>(path, { query, signal, responseType: 'text' }),
+  getBlob: (path: string, query?: Record<string, QueryValue>, signal?: AbortSignal) =>
+    request<Blob>(path, { query, signal, responseType: 'blob' }),
 };
 
 export function errorMessage(error: unknown): string {

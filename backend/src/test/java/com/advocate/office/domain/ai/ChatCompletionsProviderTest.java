@@ -53,6 +53,16 @@ class ChatCompletionsProviderTest {
         assertThatThrownBy(() -> provider.generate(route,"task","fixture",8)).hasMessage("ai_incomplete_response")
                 .isInstanceOfSatisfying(ProviderFailure.class, e -> assertThat(e.outputTokens).isEqualTo(8));
     }
+    @Test void localStructuredRequestUsesJsonModeAndBoundedReasoning() throws Exception {
+        reply(200, "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}}]}");
+        AiRoute local = new AiRoute("ollama", "qwen3:4b", route.endpoint(), "", 10000);
+        assertThat(provider.generateStructured(local, "schema", "fictional evidence", 3072).text()).isEqualTo("{}");
+        var sent = json.readTree(request.get());
+        assertThat(sent.path("response_format").path("type").asText()).isEqualTo("json_object");
+        assertThat(sent.path("reasoning_effort").asText()).isEqualTo("none");
+        assertThat(sent.path("max_tokens").intValue()).isEqualTo(3072);
+        assertThat(authorization.get()).isNull();
+    }
     @Test void exhaustedProviderQuotaPrecludesRetryEvenWithRetryAfter() {
         reply(429, "{\"error\":{\"code\":\"insufficient_quota\"}}");
         assertThatThrownBy(() -> provider.generate(route,"task","fixture",8)).isInstanceOfSatisfying(

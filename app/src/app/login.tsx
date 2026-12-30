@@ -13,6 +13,7 @@ import { useSession } from '@/lib/session';
 
 export default function LoginScreen() {
   const login = useSession((state) => state.login);
+  const sessionNotice = useSession((state) => state.sessionNotice);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -128,9 +129,9 @@ export default function LoginScreen() {
         />
       ) : null}
 
-      {error ? (
+      {error || sessionNotice ? (
         <View style={styles.errorBox}>
-          <ThemedText style={styles.errorText}>{error}</ThemedText>
+          <ThemedText style={styles.errorText}>{error || sessionNotice}</ThemedText>
         </View>
       ) : null}
 

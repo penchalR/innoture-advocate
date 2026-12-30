@@ -107,7 +107,7 @@ export function HeroSection({ onRequestDemo, onOpenLogin }: HeroSectionProps) {
           </div>
 
           <h1
-            className="mt-8 font-display text-[clamp(2.75rem,6vw,4.75rem)] leading-[1.05] tracking-[-0.02em] text-parchment drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]"
+            className="mt-8 font-display text-[clamp(2.5rem,5vw,3.75rem)] leading-[1.05] tracking-[-0.02em] text-parchment drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]"
             style={{ textWrap: 'balance' }}
           >
             <span className="vd-mask-wrap">

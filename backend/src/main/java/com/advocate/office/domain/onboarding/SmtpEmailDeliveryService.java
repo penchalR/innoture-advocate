@@ -13,17 +13,12 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Service;
 
 /**
  * Dependency-free RFC 5321 SMTP email adapter activated only when app.email.smtp.host
  * (env SMTP_HOST) is explicitly configured. Supports SSL (465) and STARTTLS (587) + AUTH LOGIN.
  * Never logs passwords, tokens, or message bodies.
  */
-@Service("smtpEmailDeliveryService")
-@ConditionalOnProperty(name = "app.email.smtp.host")
 public class SmtpEmailDeliveryService implements EmailDeliveryService {
 
     private static final Logger log = LoggerFactory.getLogger(SmtpEmailDeliveryService.class);
@@ -39,15 +34,8 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
     private final int timeoutMs;
 
     public SmtpEmailDeliveryService(
-            @Value("${app.email.smtp.host}") String host,
-            @Value("${app.email.smtp.port:587}") int port,
-            @Value("${app.email.smtp.username:}") String username,
-            @Value("${app.email.smtp.password:}") String password,
-            @Value("${app.email.from:no-reply@vakeeldesk.local}") String fromAddress,
-            @Value("${app.public-base-url:http://localhost:8081}") String publicBaseUrl,
-            @Value("${app.email.smtp.starttls:true}") boolean startTls,
-            @Value("${app.email.smtp.ssl:false}") boolean ssl,
-            @Value("${app.email.smtp.timeout-ms:8000}") int timeoutMs) {
+            String host, int port, String username, String password, String fromAddress,
+            String publicBaseUrl, boolean startTls, boolean ssl, int timeoutMs) {
         this.host = host;
         this.port = port;
         this.username = username;
@@ -84,6 +72,13 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
     }
 
     DeliveryResult send(String toEmail, String subject, String body) {
+        if (!ssl && !startTls && (!java.util.Set.of("localhost", "127.0.0.1", "::1").contains(host)
+                || !username.isBlank() || !password.isBlank())) {
+            return new DeliveryResult(DeliveryStatus.NOT_CONFIGURED, "TLS is required for remote SMTP or authenticated SMTP");
+        }
+        if (!username.isBlank() && password.isBlank()) {
+            return new DeliveryResult(DeliveryStatus.NOT_CONFIGURED, "SMTP password is not configured");
+        }
         try {
             Socket socket = ssl
                     ? SSLSocketFactory.getDefault().createSocket()
@@ -91,6 +86,7 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
             try (Socket s = socket) {
                 s.connect(new InetSocketAddress(host, port), timeoutMs);
                 s.setSoTimeout(timeoutMs);
+                if (s instanceof SSLSocket tls) configureTls(tls);
                 BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
                 BufferedWriter out = new BufferedWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8));
                 expect(in, 220);
@@ -99,7 +95,7 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
                     cmd(out, in, "STARTTLS", 220);
                     SSLSocket tls = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
                             .createSocket(s, host, port, true);
-                    tls.startHandshake();
+                    configureTls(tls);
                     in = new BufferedReader(new InputStreamReader(tls.getInputStream(), StandardCharsets.UTF_8));
                     out = new BufferedWriter(new OutputStreamWriter(tls.getOutputStream(), StandardCharsets.UTF_8));
                     cmd(out, in, "EHLO vakeeldesk.local", 250);
@@ -129,6 +125,14 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
             log.warn("SMTP delivery failed: {}", ex.getClass().getSimpleName());
             return new DeliveryResult(DeliveryStatus.FAILED, "SMTP error: " + ex.getClass().getSimpleName());
         }
+    }
+
+    private void configureTls(SSLSocket tls) throws IOException {
+        tls.setSoTimeout(timeoutMs);
+        var parameters = tls.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        tls.setSSLParameters(parameters);
+        tls.startHandshake();
     }
 
     private static void cmd(BufferedWriter out, BufferedReader in, String line, int expected) throws IOException {

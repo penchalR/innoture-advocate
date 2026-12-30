@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
-  FlatList,
-  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -126,6 +125,7 @@ export function TextField({
         {label}
       </ThemedText>
       <TextInput
+        accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
         multiline={multiline}
@@ -168,17 +168,44 @@ export function SelectField({
   placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const selected = useMemo(
-    () => options.find((option) => option.value === value)?.label ?? placeholder,
-    [options, value, placeholder],
-  );
+  const selected = options.find((option) => option.value === value)?.label ?? placeholder;
+  const choices = allowClear ? [{ value: '', label: 'None' }, ...options] : options;
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.field}>
+        <ThemedText style={styles.fieldLabel}>{label}</ThemedText>
+        <select
+          aria-label={label}
+          aria-invalid={Boolean(error)}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          style={{
+            width: '100%', minHeight: 42, boxSizing: 'border-box', padding: '10px 14px',
+            fontFamily: 'inherit', fontSize: 14, color: value ? Workspace.ink : Workspace.inkLight,
+            backgroundColor: Workspace.surface, border: `1px solid ${error ? Workspace.danger : Workspace.borderStrong}`,
+            borderRadius: Radius.sharp,
+          }}
+        >
+          <option value="" disabled={!allowClear}>{placeholder}</option>
+          {value && !options.some((option) => option.value === value) ? (
+            <option value={value} disabled>Selected value unavailable</option>
+          ) : null}
+          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        {error ? <ThemedText style={styles.error}>{error}</ThemedText> : null}
+      </View>
+    );
+  }
   return (
     <View style={styles.field}>
       <ThemedText style={styles.fieldLabel}>{label}</ThemedText>
       <Pressable
         style={[styles.input, styles.select, error ? styles.inputError : null]}
-        onPress={() => setOpen(true)}
+        onPress={() => setOpen((previous) => !previous)}
         accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: open }}
       >
         <ThemedText type="small" style={value ? styles.selectValue : styles.selectPlaceholder}>
           {selected}
@@ -186,38 +213,22 @@ export function SelectField({
         <ThemedText style={styles.selectCaret}>▾</ThemedText>
       </Pressable>
       {error ? <ThemedText style={styles.error}>{error}</ThemedText> : null}
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setOpen(false)}>
-          <ThemedView surface="card" style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <ThemedText type="section">{label}</ThemedText>
-              <Pressable onPress={() => setOpen(false)} accessibilityRole="button">
-                <ThemedText style={styles.modalClose}>Close</ThemedText>
-              </Pressable>
-            </View>
-            <FlatList
-              data={allowClear ? [{ value: '', label: 'None' }, ...options] : options}
-              keyExtractor={(item) => item.value || 'none'}
-              renderItem={({ item }) => {
-                const active = item.value === value;
-                return (
-                  <Pressable
-                    style={[styles.optionRow, active ? styles.optionRowActive : null]}
-                    onPress={() => {
-                      onChange(item.value);
-                      setOpen(false);
-                    }}
-                  >
-                    <ThemedText style={active ? styles.optionTextActive : styles.optionText}>
-                      {item.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              }}
-            />
-          </ThemedView>
-        </Pressable>
-      </Modal>
+      {open ? (
+        <ScrollView style={styles.selectOptions} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          {choices.length === 0 ? <ThemedText style={styles.optionRow}>No options available.</ThemedText> : null}
+          {choices.map((item) => (
+            <Pressable
+              key={item.value || 'none'}
+              accessibilityRole="button"
+              accessibilityState={{ selected: item.value === value }}
+              style={[styles.optionRow, item.value === value ? styles.optionRowActive : null]}
+              onPress={() => { onChange(item.value); setOpen(false); }}
+            >
+              <ThemedText style={item.value === value ? styles.optionTextActive : styles.optionText}>{item.label}</ThemedText>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   );
 }
@@ -369,32 +380,12 @@ const styles = StyleSheet.create({
   selectValue: { color: Workspace.ink, fontSize: 14, flex: 1 },
   selectPlaceholder: { color: Workspace.inkLight, fontSize: 14, flex: 1 },
   selectCaret: { color: Workspace.inkMuted, fontSize: 12, marginLeft: 8 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(12, 17, 16, 0.52)',
-    padding: Spacing.xl,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCard: {
-    maxHeight: 460,
-    width: '100%',
-    maxWidth: 460,
-    gap: Spacing.m,
+  selectOptions: {
+    maxHeight: 240,
+    backgroundColor: Workspace.surface,
+    borderWidth: 1,
     borderColor: Workspace.borderStrong,
-  },
-  modalHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: Spacing.s,
-    borderBottomWidth: 1,
-    borderBottomColor: Workspace.borderSubtle,
-  },
-  modalClose: {
-    fontFamily: Fonts.mono,
-    fontSize: 12,
-    color: Workspace.brass,
+    borderRadius: Radius.sharp,
   },
   optionRow: {
     paddingVertical: 11,

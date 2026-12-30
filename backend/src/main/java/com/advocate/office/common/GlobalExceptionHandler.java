@@ -1,7 +1,11 @@
 package com.advocate.office.common;
 
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +19,12 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Set<String> DATE_FIELDS = Set.of("hearingDate", "dueDate", "nextHearingDate",
+            "firstHearingDate", "filingDate", "registrationDate", "filingDeadline");
+    private static final Set<String> SELECTION_FIELDS = Set.of("caseId", "assignedToId", "hearingPurposeId",
+            "firstHearingPurposeId", "nextHearingPurposeId", "stageId", "attendedAdvocateId",
+            "caseTypeId", "courtId", "clientId", "assignedAdvocateId");
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> api(ApiException ex) {
@@ -32,6 +42,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> unreadableBody(HttpMessageNotReadableException ex) {
+        if (ex.getCause() instanceof MismatchedInputException invalid && !invalid.getPath().isEmpty()) {
+            String field = invalid.getPath().get(invalid.getPath().size() - 1).getFieldName();
+            if (field != null && invalid.getTargetType() == LocalDate.class && DATE_FIELDS.contains(field)) {
+                return body(HttpStatus.BAD_REQUEST, "validation_error", field + ": Enter a valid calendar date (YYYY-MM-DD)");
+            }
+            if (field != null && invalid.getTargetType() == UUID.class && SELECTION_FIELDS.contains(field)) {
+                return body(HttpStatus.BAD_REQUEST, "validation_error", field + ": Choose a valid option");
+            }
+        }
         return body(HttpStatus.BAD_REQUEST, "validation_error", "Malformed request body");
     }
 

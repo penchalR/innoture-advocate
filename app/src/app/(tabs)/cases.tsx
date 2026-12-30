@@ -96,7 +96,9 @@ export default function CasesScreen() {
             {total} {total === 1 ? 'matter' : 'matters'} on register
           </ThemedText>
         </View>
-        <ThemedButton title="+ New case" variant="primary" small onPress={() => router.push('/case/new')} />
+        {!isDesktop ? (
+          <ThemedButton title="+ New case" variant="primary" small onPress={() => router.push('/case/new')} />
+        ) : null}
       </View>
 
       {/* Toolbar */}

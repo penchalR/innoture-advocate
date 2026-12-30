@@ -27,6 +27,7 @@ esac
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 stage=$(cd "$stage" && pwd -P)
+(cd landing && if [[ ! -d node_modules ]]; then npm ci; fi)
 (cd backend && ../tools/maven/bin/mvn clean package)
 cp backend/target/advocate-office-backend-*.jar "$stage/app.jar"
 cp deploy/Dockerfile "$stage/"
@@ -35,9 +36,11 @@ cp deploy/Dockerfile "$stage/"
   if [[ ! -d node_modules ]]; then npm ci; fi
   npx expo lint
   npx tsc --noEmit
+  npm run build:overview
   EXPO_PUBLIC_API_URL=/api/v1 npx expo export --platform web --output-dir "$stage/web"
 )
 test -s "$stage/web/index.html"
+test -s "$stage/web/overview/index.html"
 if [[ $mode == --check ]]; then
   echo "Local package checks passed. No cloud changes."
   exit 0
@@ -118,8 +121,8 @@ if [[ $PROJECT_ID == innoture-advocate-dev ]]; then
 fi
 cloud run deploy "$service" --source="$stage" --region="$region" --service-account="$account" \
   --execution-environment=gen2 --port=8080 --cpu=1 --memory=1Gi --min-instances=0 --max-instances=3 \
-  --concurrency=16 "${access[@]}" --set-env-vars="$settings" \
-  --set-secrets="$bindings" \
+  --concurrency=16 "${access[@]}" --update-env-vars="$settings" \
+  --update-secrets="$bindings" \
   --add-volume="name=documents,type=cloud-storage,bucket=${bucket#gs://},mount-options=uid=1000;gid=1000" \
   --add-volume-mount=volume=documents,mount-path=/documents
 url=$(cloud run services describe "$service" --region="$region" --format='value(status.url)')

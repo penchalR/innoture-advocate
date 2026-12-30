@@ -69,7 +69,11 @@ jobs:
         working-directory: app
         env:
           EXPO_NO_TELEMETRY: "1"
-        run: npx expo export --platform web --output-dir dist
+        run: |
+          npm --prefix ../landing ci
+          npm run build:overview
+          npx expo export --platform web --output-dir dist
+          test -s dist/overview/index.html
 
   security-and-sbom:
     name: Dependency Vuln Scan, Secret Hygiene & SBOM

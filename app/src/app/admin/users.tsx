@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedButton } from '@/components/themed-touchable';
@@ -13,7 +14,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { Radius, Spacing, Workspace } from '@/constants/theme';
-import { errorMessage } from '@/lib/api';
+import { ApiError, errorMessage } from '@/lib/api';
 import { useCreateUser, useSyncWebAccess, useUpdateUser, useUsers } from '@/lib/queries';
 import { isAdmin, useSession } from '@/lib/session';
 import type { AuthUser, Role } from '@/lib/types';
@@ -38,6 +39,7 @@ export default function UsersScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('ASSISTANT');
+  const [needsInvitation, setNeedsInvitation] = useState(false);
 
   if (!isAdmin(user)) {
     return (
@@ -77,6 +79,7 @@ export default function UsersScreen() {
           onPress={() => {
             setCreating((v) => !v);
             setErrorMsg('');
+            setNeedsInvitation(false);
           }}
         />
       </View>
@@ -104,6 +107,7 @@ export default function UsersScreen() {
                   return;
                 }
                 setErrorMsg('');
+                setNeedsInvitation(false);
                 try {
                   const account = await createUser.mutateAsync({
                     fullName: fullName.trim(),
@@ -118,6 +122,7 @@ export default function UsersScreen() {
                   setPassword('');
                 } catch (error) {
                   setErrorMsg(errorMessage(error));
+                  setNeedsInvitation(error instanceof ApiError && error.code === 'use_invitation');
                 }
               }}
             />
@@ -127,6 +132,8 @@ export default function UsersScreen() {
 
       {message ? <View style={styles.okBox}><ThemedText style={styles.okText}>{message}</ThemedText></View> : null}
       {errorMsg ? <View style={styles.errBox}><ThemedText style={styles.errText}>{errorMsg}</ThemedText></View> : null}
+      {needsInvitation ? <ThemedButton title="Open member invitations" variant="secondary" small
+        onPress={() => { setPassword(''); router.push('/admin/invitations'); }} /> : null}
       {usersQuery.isLoading ? <LoadingView label="Loading users…" /> : null}
       {usersQuery.isError ? <ErrorView message={errorMessage(usersQuery.error)} onRetry={() => void usersQuery.refetch()} /> : null}
 

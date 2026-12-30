@@ -64,7 +64,16 @@ public class OfficeSignupController {
     @PreAuthorize("hasRole('ADMIN')")
     public List<SignupRequestView> list(@RequestParam(required = false) String status) {
         return service.list(authContext.currentUser(), status).stream()
-                .map(OfficeSignupController::view).toList();
+                .map(request -> {
+                    var invitation = service.initialInvitation(request.getId());
+                    return view(request, invitation == null ? null : invitation.officeId(), invitation);
+                }).toList();
+    }
+
+    @PostMapping("/admin/signup-requests/{id}/resend-invitation")
+    @PreAuthorize("hasRole('ADMIN')")
+    public OfficeInvitationService.InvitationView resend(@PathVariable UUID id) {
+        return service.resendInitialInvitation(authContext.currentUser(), id);
     }
 
     @PostMapping("/admin/signup-requests/{id}/review")

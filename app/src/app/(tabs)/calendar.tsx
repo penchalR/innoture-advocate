@@ -34,7 +34,8 @@ export default function CalendarScreen() {
   const dayQueries = useQueries({
     queries: inMonthDays.map((cell) => ({
       queryKey: ['diary', scope, cell.iso, 'court'] as const,
-      queryFn: () => api.get<DiaryResponse>('/diary', { date: cell.iso, groupBy: 'court' }),
+      queryFn: ({ signal }) => api.get<DiaryResponse>('/diary', { date: cell.iso, groupBy: 'court' }, signal),
+      enabled: Boolean(scope),
       staleTime: 5 * 60_000,
     })),
   });

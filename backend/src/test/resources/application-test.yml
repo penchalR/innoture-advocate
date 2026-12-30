@@ -4,5 +4,8 @@ spring:
 app:
   iap:
     enabled: false
+  ai:
+    worker:
+      manual-processing: true
   storage:
     local-dir: target/test-uploads

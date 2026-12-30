@@ -40,7 +40,7 @@ export function FinalCta({ onRequestDemo, onOpenLogin }: FinalCtaProps) {
           {BRAND_INFO.productName} · By {BRAND_INFO.companyName}
         </p>
         <h2
-          className="mt-4 font-display text-[clamp(2.4rem,5vw,3.9rem)] leading-[1.04] text-parchment"
+          className="mt-4 font-display text-[clamp(2.1rem,4vw,3.25rem)] leading-[1.04] text-parchment"
           style={{ textWrap: 'balance' }}
         >
           <span className="vd-text-mask">

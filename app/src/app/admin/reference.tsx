@@ -3,7 +3,7 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedButton } from '@/components/themed-touchable';
-import { EmptyView, ErrorView, LoadingView, Screen, TextField } from '@/components/ui';
+import { EmptyView, ErrorView, LoadingView, Screen, SelectField, TextField } from '@/components/ui';
 import { Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
 import { useCreateReference, useReference } from '@/lib/queries';
@@ -27,6 +27,7 @@ function ReferenceSection({
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [err, setErr] = useState('');
+  const [existing, setExisting] = useState('');
 
   const submit = async () => {
     if (!name.trim()) {
@@ -49,6 +50,15 @@ function ReferenceSection({
         <ThemedText type="section">{title} ({items.length})</ThemedText>
       </View>
       <View style={styles.addRow}>
+        <View style={styles.existingField}>
+          <SelectField
+            label={`Existing ${title.toLowerCase()}`}
+            options={items.map((item) => ({ value: item.id, label: item.label }))}
+            value={existing}
+            onChange={setExisting}
+            placeholder={items.length ? 'View saved options…' : 'No entries configured'}
+          />
+        </View>
         <View style={styles.flexOne}>
           <TextField label={`Add ${title.toLowerCase().replace(/s$/, '')}`} value={name} onChangeText={setName} placeholder={placeholder} />
         </View>
@@ -60,17 +70,6 @@ function ReferenceSection({
         <ThemedButton title={pending ? 'Adding…' : 'Add'} variant="primary" small disabled={pending} onPress={() => void submit()} />
       </View>
       {err ? <ThemedText style={styles.errText}>{err}</ThemedText> : null}
-      <View style={styles.list}>
-        {items.length === 0 ? (
-          <ThemedText type="muted">No entries configured yet.</ThemedText>
-        ) : (
-          items.map((item) => (
-            <View key={item.id} style={styles.listItem}>
-              <ThemedText style={styles.itemText}>{item.label}</ThemedText>
-            </View>
-          ))
-        )}
-      </View>
     </View>
   );
 }
@@ -172,9 +171,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.l,
     paddingVertical: 12,
     backgroundColor: Workspace.surfaceSubtle,
-    borderBottomWidth: 1,
-    borderBottomColor: Workspace.borderSubtle,
   },
+  existingField: { width: '100%' },
   addRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -187,7 +185,4 @@ const styles = StyleSheet.create({
   flexOne: { flex: 1, minWidth: 160 },
   flexSmall: { width: 140 },
   errText: { color: Workspace.danger, fontSize: 12.5, paddingHorizontal: Spacing.l, paddingTop: 8 },
-  list: { paddingHorizontal: Spacing.l, paddingVertical: 6 },
-  listItem: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Workspace.borderSubtle },
-  itemText: { fontSize: 14, color: Workspace.ink },
 });

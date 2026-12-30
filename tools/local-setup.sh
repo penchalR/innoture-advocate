@@ -39,9 +39,56 @@ if [[ -z "${LOCAL_DEMO_PASSWORD:-}" ]]; then
   LOCAL_DEMO_PASSWORD="$(<"$credential_file")"
 fi
 export LOCAL_DEMO_PASSWORD
+if [[ -z "${LOCAL_JWT_SECRET:-}" ]]; then
+  jwt_file="$credential_dir/local-jwt-secret"
+  if [[ ! -f "$jwt_file" ]]; then
+    (set -o noclobber; openssl rand -hex 32 > "$jwt_file")
+  fi
+  chmod 600 "$jwt_file"
+  LOCAL_JWT_SECRET="$(<"$jwt_file")"
+fi
+export LOCAL_JWT_SECRET
 export APP_LOCAL_BOOTSTRAP_ENABLED=true
-export APP_AI_WORKER_ENABLED=false
-export APP_AI_DEVELOPMENT_PROVIDER=disabled
+export APP_LOCAL_BOOTSTRAP_RESTORE_PLATFORM_ADMIN=false
+if [[ "${LOCAL_RESTORE_PLATFORM_ADMIN:-}" == 1 ]]; then
+  export APP_LOCAL_BOOTSTRAP_RESTORE_PLATFORM_ADMIN=true
+fi
+if [[ -n "${LOCAL_AI_MODEL:-}" ]]; then
+  if [[ "${LOCAL_AI_LOCAL_ONLY_CONFIRMED:-}" != 1 ]]; then
+    echo "Start loopback Ollama with OLLAMA_NO_CLOUD=1 and confirm its log says cloud disabled, then set LOCAL_AI_LOCAL_ONLY_CONFIRMED=1." >&2
+    exit 1
+  fi
+  local_ai_port="${LOCAL_AI_OLLAMA_PORT:-11434}"
+  if [[ ! "$LOCAL_AI_MODEL" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$ ]] || [[ "$(echo "$LOCAL_AI_MODEL" | tr '[:upper:]' '[:lower:]')" == *cloud* ]]; then
+    echo "Choose an installed local Ollama model without a cloud alias." >&2
+    exit 1
+  fi
+  if [[ ! "$local_ai_port" =~ ^[1-9][0-9]{0,4}$ ]] || (( local_ai_port > 65535 )); then
+    echo "LOCAL_AI_OLLAMA_PORT must be a valid loopback port." >&2
+    exit 1
+  fi
+  local_ai_daily="${LOCAL_AI_DAILY_TOKEN_LIMIT:-100000}"
+  local_ai_output="${LOCAL_AI_OUTPUT_TOKEN_LIMIT:-3072}"
+  if [[ ! "$local_ai_daily" =~ ^[1-9][0-9]{0,8}$ ]] || [[ ! "$local_ai_output" =~ ^[1-9][0-9]{0,3}$ ]] || (( local_ai_output > 4096 )); then
+    echo "Set a positive local daily token allowance and an output limit between 1 and 4096." >&2
+    exit 1
+  fi
+  if ! curl -fsS --max-time 5 -H 'Content-Type: application/json' --data "{\"model\":\"$LOCAL_AI_MODEL\"}" "http://127.0.0.1:$local_ai_port/api/show" >/dev/null; then
+    echo "Ollama is unavailable or the selected local model is not installed." >&2
+    exit 1
+  fi
+  export APP_AI_WORKER_ENABLED=true
+  export APP_AI_DEVELOPMENT_PROVIDER=ollama
+  export APP_AI_DEVELOPMENT_MODEL="$LOCAL_AI_MODEL"
+  export APP_AI_DEVELOPMENT_OLLAMA_PORT="$local_ai_port"
+  export APP_AI_DEVELOPMENT_LOCAL_ONLY_CONFIRMED=true
+  export APP_AI_DEVELOPMENT_DAILY_TOKEN_LIMIT="$local_ai_daily"
+  export APP_AI_DEVELOPMENT_OUTPUT_TOKEN_LIMIT="$local_ai_output"
+  echo "Local AI worker enabled using Ollama model $LOCAL_AI_MODEL."
+else
+  export APP_AI_WORKER_ENABLED=false
+  export APP_AI_DEVELOPMENT_PROVIDER=disabled
+fi
 export APP_IAP_ENABLED=false
 if [[ -z "${JAVA_HOME:-}" && "$(uname -s)" == Darwin ]]; then
   if [[ -x /opt/homebrew/opt/openjdk@17/bin/java ]]; then

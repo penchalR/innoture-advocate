@@ -16,7 +16,7 @@ import {
 } from '@/components/ui';
 import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
-import { formatFriendly, todayISO } from '@/lib/date';
+import { DATE_INPUT_HINT, formatFriendly, normalizeDateInput, todayISO } from '@/lib/date';
 import { useCases, useCreateTask, useDeleteTask, useReference, useTasks, useUpdateTask } from '@/lib/queries';
 import { useSession } from '@/lib/session';
 import { TASK_PRIORITY_OPTIONS, TASK_STATUS_OPTIONS, type CaseTask } from '@/lib/types';
@@ -32,6 +32,7 @@ export default function TasksScreen() {
   const [caseId, setCaseId] = useState('');
   const [assignedToId, setAssignedToId] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [dueDateError, setDueDateError] = useState('');
   const [priority, setPriority] = useState('NORMAL');
   const [completionFor, setCompletionFor] = useState('');
   const [completionRemarks, setCompletionRemarks] = useState('');
@@ -59,17 +60,24 @@ export default function TasksScreen() {
   const tasks: CaseTask[] = Array.isArray(raw) ? raw : (raw?.content ?? []);
 
   const submitTask = async () => {
+    if (createTask.isPending) return;
+    setDueDateError('');
     if (!title.trim()) {
       setActionError('Task title is required.');
       return;
     }
     setActionError('');
+    const date = dueDate.trim() ? normalizeDateInput(dueDate) : undefined;
+    if (date === null) {
+      setDueDateError(DATE_INPUT_HINT);
+      return;
+    }
     try {
       await createTask.mutateAsync({
         title: title.trim(),
         caseId: caseId || undefined,
         assignedToId: assignedToId || undefined,
-        dueDate: dueDate.trim() || undefined,
+        dueDate: date,
         priority: priority || undefined,
       });
       setTitle('');
@@ -115,7 +123,7 @@ export default function TasksScreen() {
           </View>
           <View style={styles.formGrid}>
             <View style={styles.flexOne}>
-              <TextField label="Due date" value={dueDate} onChangeText={setDueDate} placeholder="YYYY-MM-DD" />
+              <TextField label="Due date" value={dueDate} onChangeText={(value) => { setDueDate(value); setDueDateError(''); }} placeholder="DD/MM/YYYY or YYYY-MM-DD" error={dueDateError} />
             </View>
             <View style={styles.flexOne}>
               <SelectField label="Priority" options={TASK_PRIORITY_OPTIONS} value={priority} onChange={setPriority} allowClear={false} />

@@ -121,12 +121,14 @@ export default function DashboardScreen() {
             small
             onPress={() => router.push(`/day/${today}`)}
           />
-          <ThemedButton
-            title="+ New case"
-            variant="primary"
-            small
-            onPress={() => router.push('/case/new')}
-          />
+          {!isDesktop ? (
+            <ThemedButton
+              title="+ New case"
+              variant="primary"
+              small
+              onPress={() => router.push('/case/new')}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -385,15 +387,17 @@ const styles = StyleSheet.create({
   },
   sheetHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.s,
     paddingHorizontal: Spacing.l,
     paddingVertical: 13,
     borderBottomWidth: 1,
     borderBottomColor: Workspace.borderSubtle,
     backgroundColor: Workspace.surfaceSubtle,
   },
-  sheetTitleGroup: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  sheetTitleGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, flexShrink: 1 },
   sheetMeta: {
     fontFamily: Fonts.mono,
     fontSize: 11,

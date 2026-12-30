@@ -65,7 +65,7 @@ public class OfficeSignupService {
     public OfficeSignupRequest submit(SubmitCommand command) {
         String email = command.contactEmail().trim().toLowerCase(Locale.ROOT);
         if (repository.existsByContactEmailIgnoreCaseAndStatus(email, "PENDING")) {
-            throw ApiException.conflict("A pending signup request already exists for this email");
+            throw ApiException.conflict("A signup request for this email is already awaiting platform approval. An invitation is issued after approval.");
         }
         OfficeSignupRequest req = new OfficeSignupRequest();
         req.setId(UUID.randomUUID());
@@ -90,6 +90,16 @@ public class OfficeSignupService {
             throw ApiException.badRequest("status must be one of PENDING, APPROVED, REJECTED");
         }
         return repository.findByStatusOrderByCreatedAtDesc(normalized);
+    }
+
+    OfficeInvitationService.InvitationView initialInvitation(UUID requestId) {
+        return invitationService.initialInvitation(requestId);
+    }
+
+    @Transactional
+    public OfficeInvitationService.InvitationView resendInitialInvitation(CurrentUser actor, UUID requestId) {
+        requirePlatformAdmin(actor);
+        return invitationService.resendInitial(actor, requestId);
     }
 
     @Transactional

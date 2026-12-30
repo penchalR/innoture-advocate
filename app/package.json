@@ -45,6 +45,8 @@
   },
   "scripts": {
     "start": "expo start",
+    "build:overview": "npm --prefix ../landing run build -- --base=/overview/ --outDir=../app/public/overview --emptyOutDir",
+    "preweb": "npm run build:overview",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

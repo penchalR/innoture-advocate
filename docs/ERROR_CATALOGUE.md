@@ -226,16 +226,16 @@ All 100 specified scenarios are retained below. Required behavior is copied from
 
 ## ERR-018 — Expired or invalid token.
 
-- Status — NOT STARTED
-- Potential cause — Expired or invalid token arising from invalid input, configuration, dependency behavior, concurrency or an unavailable external system. Diagnose the scenario before implementation.
+- Status — VERIFIED
+- Potential cause — Expired, malformed, or wrongly signed bearer token, including tokens from before a local backend restart.
 - Required prevention, handling and recovery — Return authentication failure and follow the established reauthentication flow.
-- Implemented prevention — Not yet audited.
-- Implemented error handling — Not yet audited.
-- Implemented recovery — Not yet audited.
-- Source files — Pending mapping.
-- Verification method — Controlled isolated reproduction of “Expired or invalid token.”, assert the required behavior above, retained state and recovery. Scenario-specific fixtures and commands remain to be implemented.
-- Test result — NOT RUN.
-- Blockers — Implementation and scenario-specific verification pending.
+- Implemented prevention — Local launcher persists a private signing key; signed token expiry and server account verification remain enforced. Anonymous authentication endpoints do not attach a stale bearer.
+- Implemented error handling — Backend returns 401; the common frontend request path invalidates the current session, clears token and private cache, and protects all authenticated screens. Old-epoch responses are cancelled.
+- Implemented recovery — Sign-in displays an expiration message and allows normal office selection and access.
+- Source files — tools/local-setup.sh, application-local.yml, JwtService.java, app/src/lib/api.ts, session.ts, token-store.ts, app/src/app/_layout.tsx and login.tsx.
+- Verification method — JwtServiceTest and isolated Chromium against the local backend. Place an invalid value in local storage and reload a protected route; also replace the bearer on a live protected GET using DevTools request interception, leaving the in-memory session otherwise valid. Verify sign-in, storage removal, successful reauthentication and protected reads.
+- Test result — PASS: seven JWT tests (including expiration), server rejected invalid JWT with 401, both browser recovery scenarios passed, and a previously issued valid JWT returned 200 after a subsequent launcher restart.
+- Blockers — None for verified API and browser recovery. Native device verification and unsaved draft preservation remain tracked separately.
 
 ## ERR-019 — User deactivated during an operation.
 
@@ -285,9 +285,9 @@ All 100 specified scenarios are retained below. Required behavior is copied from
 - Implemented error handling — Aborted or cross-epoch API responses throw `ApiError('SESSION_CHANGED', ..., 0)` and cannot repopulate the new user's cache or session state.
 - Implemented recovery — Clean sign-in starts a fresh session epoch and empty cache.
 - Source files — `app/src/lib/api.ts`, `app/src/lib/session.ts`, `app/src/lib/queries.ts`, `app/src/lib/token-store.ts`.
-- Verification method — `npx tsc --noEmit`, ESLint on modified files, plus runtime logout/account-switch test (pending).
-- Test result — PARTIAL (2026-12-23): `tsc --noEmit` and ESLint PASS. Runtime logout/switch/back-navigation NOT RUN.
-- Blockers — Automated JS runtime test and interactive browser/mobile verification pending.
+- Verification method — `npx tsc --noEmit`, Expo lint, invalid-bearer recovery in a real browser, and account-switch/cache checks.
+- Test result — PARTIAL (2026-12-29): typecheck and lint PASS. Browser verified storage removal, sign-in redirection and subsequent reauthentication after an active authenticated request received 401. Switched from Cedar Legal to Maple Legal and verified Cedar-only reference data was absent from Maple's matter form.
+- Blockers — Delayed-response race, back-navigation and native-device verification pending.
 
 ## ERR-023 — Leaked document download link.
 
@@ -1024,16 +1024,16 @@ All 100 specified scenarios are retained below. Required behavior is copied from
 
 ## ERR-081 — Session expires while editing a draft.
 
-- Status — NOT STARTED
+- Status — IN PROGRESS
 - Potential cause — Session expires while editing a draft arising from invalid input, configuration, dependency behavior, concurrency or an unavailable external system. Diagnose the scenario before implementation.
 - Required prevention, handling and recovery — Handle reauthentication and preserve permitted unsaved work without exposing it to the next user.
 - Implemented prevention — Not yet audited.
-- Implemented error handling — Not yet audited.
-- Implemented recovery — Not yet audited.
-- Source files — Pending mapping.
-- Verification method — Controlled isolated reproduction of “Session expires while editing a draft.”, assert the required behavior above, retained state and recovery. Scenario-specific fixtures and commands remain to be implemented.
-- Test result — NOT RUN.
-- Blockers — Implementation and scenario-specific verification pending.
+- Implemented error handling — Current-session 401 ends the session and clears the private query state.
+- Implemented recovery — Signs the user out and displays a reauthentication message outside the workspace.
+- Source files — app/src/lib/api.ts, app/src/lib/session.ts, app/src/app/_layout.tsx.
+- Verification method — Browser active-session rejection and subsequent sign-in; separately reproduce with unsaved draft content.
+- Test result — PARTIAL: generic reauthentication passes; draft-specific recovery not yet verified.
+- Blockers — Preserving permitted unsaved draft work while maintaining identity and tenant isolation requires separate implementation and verification.
 
 ## ERR-082 — Application refreshed during processing.
 
@@ -1071,8 +1071,8 @@ All 100 specified scenarios are retained below. Required behavior is copied from
 - Implemented recovery — User corrects the indicated field and resubmits.
 - Source files — `backend/src/main/java/com/advocate/office/common/GlobalExceptionHandler.java`, `backend/src/test/java/com/advocate/office/AuthAndRoleMatrixTest.java`.
 - Verification method — `AuthAndRoleMatrixTest.malformedJsonAndInvalidUuidDoNotLeakInternalClassNames` plus full frontend form-validation audit (pending).
-- Test result — PARTIAL (2026-12-23): backend malformed JSON and invalid UUID checks PASS against isolated PostgreSQL 17. Frontend field-level error audit NOT RUN.
-- Blockers — Complete frontend form validation audit and multipart error test pending.
+- Test result — PARTIAL (2026-12-29): backend malformed JSON and invalid UUID checks PASS against isolated PostgreSQL 17. Task and hearing date/selection validation regression and actual dated browser creation passed. Invalid dates are rejected in the interface with correction guidance, and direct malformed date or selection requests return sanitized field-specific messages.
+- Blockers — Complete validation audit of other frontend forms and multipart error test pending.
 
 ## ERR-085 — Document export differs from the edited draft.
 
@@ -1302,11 +1302,83 @@ All 100 specified scenarios are retained below. Required behavior is copied from
 
 ## ERR-103 — Missing-renderer tests assume LibreOffice is absent
 
-- Status — IN PROGRESS
+- Status — VERIFIED
 - Potential cause — Existing Phase11FeatureTest and V12IntegrationTest assert HTTP 503 for Indic PDF export but the installed LibreOffice renderer makes the application return HTTP 200.
-- Prevention — Explicitly isolate the unavailable-renderer condition in the test environment. Keep production renderer detection active.
-- Recovery — For the missing-renderer regression run set APP_PDF_LIBREOFFICE_BINARY=/nonexistent/soffice on the test process only.
+- Prevention — `Phase11FeatureTest` and `V12IntegrationTest` explicitly configure the unavailable-renderer condition using a test-only property. Production renderer detection remains active.
+- Recovery — Run ordinary backend or deployment packaging tests on hosts with or without an installed renderer.
 - Sources — LibreOfficePdfRenderer.java, Phase11FeatureTest.java, V12IntegrationTest.java.
-- Verification — Default suite reproduced two assertion failures. The controlled suite passed 102 tests with four skipped. Browser and local bootstrap checks passed separately.
-- Outstanding — Make the two existing tests host-independent and verify Indic shaping in the actual installed-renderer environment in a separate renderer task.
+- Verification — Earlier default suite reproduced two assertion failures. Final `deploy/gcp.sh --check` passed on the LibreOffice-equipped Mac without a renderer shell override, including 114 backend tests (110 passed, four skipped) and production static web export.
+- Outstanding — Actual Indic shaping in the installed-renderer environment remains a separate verification requirement.
+
+## ERR-104 — Invitation transport is configured through the wrong property name
+
+- Status — IMPLEMENTED
+- Cause — Documented SMTP_* configuration was not bound to the app.email.smtp.* condition. Public signup requests also require platform approval before invitation issuance.
+- Prevention and recovery — Explicit transport selection accepts documented env variables, requires TLS for remote/authenticated mail, reports failure honestly and permits platform-admin resend of the approved signup's initial invitation. Existing account passwords remain intact.
+- Sources — EmailDeliveryConfiguration, SmtpEmailDeliveryService, OfficeSignupService, OfficeInvitationService and invitations.tsx.
+- Test result — Local capture transport and isolated platform resend/accept tests passed. Real SMTP account configuration and mailbox receipt remain pending.
+
+## ERR-105 — Auth screens overview link points to the authenticated dashboard
+
+- Status — IMPLEMENTED
+- Cause — AuthShell linked to /?landing=1, which opened the app's protected dashboard, and the landing bundle was omitted from deployment.
+- Prevention and recovery — Build the existing landing app under /overview/index.html during web startup and deployment; expose the overview and new auth routes through the application route allowlist.
+- Sources — AuthShell, landing/vite.config.ts, deploy/gcp.sh and WebRoutes.
+- Test result — HTTP 200 from local Expo for the generated overview HTML, JS and hero image. Frontend typecheck and lint passed. Browser click and Cloud Run deployment verification pending.
+
+## ERR-106 — Restarting the local backend rejects previously valid sessions
+
+- Status — VERIFIED
+- Cause — Default random signing key changed with process startup.
+- Prevention — Local launcher creates a high-entropy Git-ignored key once with mode 600 and passes it to the local profile. Explicit local key override is supported.
+- Recovery — Sign in once after changing keys. Keep using the same local key for later restarts.
+- Sources — tools/local-setup.sh, application-local.yml and LOCAL_SETUP.md.
+- Verification — Obtain a real browser-issued token, restart on port 8080 with the launcher, then call /api/v1/auth/me using that same token. Confirm an invalid bearer still receives 401.
+- Test result — PASS: valid existing JWT returned 200 after restart; invalid JWT returned 401; signing file mode 600.
+
+## ERR-107 — Optional case year incorrectly prevents case registration
+
+- Status — VERIFIED
+- Cause — The form defaulted to an empty string, and numeric coercion turned it into zero before applying year validation.
+- Prevention and recovery — Treat blank year as absent and retain numeric range validation for provided values. Display the error on the affected field.
+- Sources — app/src/lib/schemas.ts and app/src/components/case-form.tsx.
+- Verification — Register a fictional linked matter in Chromium leaving case year blank and selecting office reference values; retrieve the resulting record and linked first hearing.
+- Test result — PASS: original failure reproduced in browser; corrected form created the matter and first hearing with no year supplied.
+
+## ERR-108 — Invalid or day-first hearing and task dates produce malformed request errors
+
+- Status — VERIFIED
+- Cause — Task date strings were submitted verbatim, while the scheduling and rescheduling regex accepted impossible ISO dates. Jackson returned a generic malformed request response for invalid LocalDate data.
+- Prevention — Normalize valid day-first or ISO dates and reject impossible dates before submission. Optional blank dates remain absent. Backend retains its ISO API contract and returns sanitized messages containing the affected known date or selection field.
+- Recovery — Correct the date using DD/MM/YYYY or YYYY-MM-DD and submit again. No malformed request inserts a record.
+- Sources — app/src/lib/date.ts, schemas.ts, tasks.tsx, case/[id].tsx, hearing/[id].tsx, backend GlobalExceptionHandler.java and AuthAndRoleMatrixTest.java.
+- Verification method — Test leap years, valid ISO/day-first input and impossible dates; exercise direct invalid and valid API requests; in the browser attempt 31/02/2027, then schedule a hearing and create a linked task using 28/02/2027.
+- Test result — PASS: ten normalization cases, eleven AuthAndRoleMatrixTest tests, and real browser rejection and successful creation/retrieval of both dated records. Local direct API rejects invalid dates with field-specific errors.
+
+## ERR-109 — AI drafts remain queued when the worker and provider are disabled
+
+- Status — VERIFIED
+- Cause — The local launcher unconditionally disabled the worker and provider although the API accepted generation requests. One saved job was QUEUED with no attempts.
+- Prevention — Explicit local model and cloud-disabled confirmation enable the worker only after verifying installed model availability. New job admission rejects unavailable worker/provider configuration and unapproved external case processing. Valid idempotent retries still retrieve the existing job.
+- Recovery — Configure and start the approved local model and worker; the durable worker claims outstanding work. Successful jobs persist their result and actual provider/model.
+- Sources — tools/local-setup.sh, AiRoute.java, AiGeneration.java, AiJobService.java, AiJobWorker.java, ChatCompletionsProvider.java, AiGenerationTest.java.
+- Verification and result — PASS: existing draft moved QUEUED → RUNNING → SUCCEEDED on its first attempt. Actual fictional sample draft and summary also succeeded. Disabled-worker and unsafe-provider unit regressions passed. Test profile supports manual worker execution explicitly.
+
+## ERR-110 — Fictional platform administrator is inactive during local registration testing
+
+- Status — VERIFIED
+- Cause — A prior explicit role/deactivation change to the local fixture prevents authentication and office signup review, as intended.
+- Prevention — Default local bootstrap respects account changes. Only explicit owner-authorized restoration of the verified deterministic fictional platform identity can activate that account.
+- Recovery — Start the isolated local launcher with LOCAL_RESTORE_PLATFORM_ADMIN=1 once. The existing password is retained and membership tokens are invalidated on role/active change.
+- Sources — tools/local-setup.sh, LocalDevelopmentBootstrap.java, LocalDevelopmentBootstrapTest.java.
+- Verification and result — PASS: isolated test verifies unflagged bootstrap preserves deactivation, flagged restoration synchronizes active ADMIN role and preserves password, repeat restoration is idempotent; actual local restored login and review access return 200, ordinary office admin review returns 403.
+
+## ERR-111 — Public integration placeholders, missing tablet navigation and delayed content visibility
+
+- Status — IN PROGRESS
+- Cause — Unconfigured policy/help destinations displayed development environment instructions; header breakpoints hide navigation between mobile and desktop; scroll reveal effects can delay visible content.
+- Prevention — The earlier broader visual fix was superseded on the owner's explicit typography-only instruction. The original public content, controls and animation code were restored. A separate product-approved review is needed for the remaining public copy and responsive behavior.
+- Recovery — Original public demo, login, carousel and information dialog actions remain available. Approved policy route overrides remain configurable.
+- Sources — landing/src/App.tsx, components/SiteHeader.tsx, SiteFooter.tsx, HeroSection.tsx, core/fixtures.ts, web/InfoDialog.tsx, index.css, app/src/components/auth-shell.tsx.
+- Verification and result — PARTIAL: after restoration, actual Chromium desktop carousel loads all five photos and permits scene selection, demo form focus and original privacy dialog dismissal succeed, local login and office selection work, mobile drawer opens and closes, tablet/mobile viewport widths show no horizontal overflow. Public copy and tablet navigation requirements remain open.
 

@@ -40,17 +40,22 @@ export default function TabLayout() {
             tabBarLabelStyle: {
               fontFamily: Fonts.body,
               fontSize: 11,
-              lineHeight: 14,
+              lineHeight: 15,
               fontWeight: '500',
-              marginBottom: 2,
+              marginTop: 2,
+              marginBottom: 0,
+            },
+            tabBarItemStyle: {
+              paddingVertical: 4,
+              justifyContent: 'center',
             },
             tabBarStyle: {
               backgroundColor: Noir.obsidianDeep,
               borderTopColor: Noir.outline,
               borderTopWidth: 1,
-              height: 66,
-              paddingTop: 6,
-              paddingBottom: 10,
+              height: 74,
+              paddingTop: 4,
+              paddingBottom: 8,
             },
           }}
         >

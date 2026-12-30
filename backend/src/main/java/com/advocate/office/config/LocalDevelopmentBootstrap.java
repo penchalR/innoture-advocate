@@ -14,12 +14,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Explicit local fixtures. Never links existing identities or overwrites an edited fixture. */
+/** Explicit local fixtures; edited accounts are preserved unless local platform restoration is authorized. */
 @Component
 @Profile("local & !gcp & !test & !staging & !prod & !production")
 @ConditionalOnProperty(name = "app.local-bootstrap.enabled", havingValue = "true")
 public class LocalDevelopmentBootstrap implements ApplicationRunner {
     static final String ADMIN_EMAIL = "admin@vakeeldesk.test";
+    static final String PLATFORM_EMAIL = "platform-admin@vakeeldesk.test";
     private static final UUID ADMIN_IDENTITY = id("identity/admin");
     private final JdbcTemplate jdbc;
     private final PasswordEncoder encoder;
@@ -56,12 +57,60 @@ public class LocalDevelopmentBootstrap implements ApplicationRunner {
         if (hasA || hasB) {
             if (!hasA || !hasB || !validExistingAdmin(password, officeA, officeB))
                 throw new IllegalStateException("Local fixture offices already exist but the supplied admin credentials or memberships differ. Use the existing account or its password reset flow.");
+            ensurePlatformOperator(password);
             return;
         }
         String hash = encoder.encode(password);
         insertIdentity(ADMIN_IDENTITY, ADMIN_EMAIL, "Fictional local administrator", hash);
         seedOffice("a", officeA, "Fictional Office A — Cedar Legal", hash);
         seedOffice("b", officeB, "Fictional Office B — Maple Legal", hash);
+        ensurePlatformOperator(password);
+    }
+
+    private void ensurePlatformOperator(String password) {
+        UUID identity = id("identity/platform-admin");
+        UUID user = id("user/platform/admin");
+        if (Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM user_identities WHERE id=?)", Boolean.class, identity))) {
+            if (env.getProperty("app.local-bootstrap.restore-platform-admin", Boolean.class, false)) {
+                restorePlatformOperator(identity, user);
+            }
+            return;
+        }
+        String hash = encoder.encode(password);
+        insertIdentity(identity, PLATFORM_EMAIL, "Fictional platform operator", hash);
+        UUID created = membership("platform/admin", identity, AdminBootstrapper.OFFICE_ID, PLATFORM_EMAIL,
+                "Fictional platform operator", hash, "ADMIN");
+        if (!created.equals(user)) throw new IllegalStateException("Unexpected local platform user ID");
+        jdbc.update("UPDATE user_identities SET is_platform_admin=true WHERE id=?", identity);
+        jdbc.update("UPDATE users SET is_platform_admin=true WHERE id=?", user);
+    }
+
+    private void restorePlatformOperator(UUID identity, UUID user) {
+        Integer matching = jdbc.queryForObject("""
+                SELECT count(*) FROM user_identities i
+                  JOIN office_memberships m ON m.identity_id=i.id
+                  JOIN users u ON u.id=m.legacy_user_id
+                WHERE i.id=? AND i.email=? AND NOT i.legacy_conflict
+                  AND m.id=? AND u.id=? AND u.email=? AND m.office_id=? AND u.office_id=m.office_id
+                """, Integer.class, identity, PLATFORM_EMAIL, user, user, PLATFORM_EMAIL, AdminBootstrapper.OFFICE_ID);
+        if (matching == null || matching != 1) {
+            throw new IllegalStateException("The expected fictional platform operator identity or membership has changed.");
+        }
+        int identityChanged = jdbc.update("""
+                UPDATE user_identities SET active=true, is_platform_admin=true,
+                    token_version=token_version+1, updated_at=now()
+                WHERE id=? AND (NOT active OR NOT is_platform_admin)
+                """, identity);
+        int userChanged = jdbc.update("""
+                UPDATE users SET active=true, role='ADMIN', is_platform_admin=true, updated_at=now()
+                WHERE id=? AND (NOT active OR role<>'ADMIN' OR NOT is_platform_admin)
+                """, user);
+        jdbc.update("""
+                UPDATE office_memberships SET active=true, role='ADMIN',
+                    token_version=token_version+1, updated_at=now()
+                WHERE id=? AND (NOT active OR role<>'ADMIN' OR ?)
+                """, user, identityChanged > 0 || userChanged > 0);
     }
 
     private boolean officeExists(UUID office) {

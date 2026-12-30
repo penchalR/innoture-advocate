@@ -47,7 +47,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_1_hero: {
     key: 'image_1_hero',
     originalAssetPath: 'images/image_1.png',
-    src: '/src/assets/images/vakeeldesk_hero_chambers_1798095767994.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/vakeeldesk_hero_chambers_1798095767994.jpg`,
     objectPositionClass: 'object-[center_46%] md:object-center',
     status: 'updated-hero-approved-by-user-request',
     usedIn: ['Hero (#home)', 'Final CTA (#final-cta)'],
@@ -55,7 +55,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_2_study: {
     key: 'image_2_study',
     originalAssetPath: 'images/image_2.png',
-    src: '/src/assets/images/chambers_bookshelf_study_1798092545542.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_bookshelf_study_1798092545542.jpg`,
     objectPositionClass: 'object-[center_35%] lg:object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Chambers Walkthrough (§ 01)', 'Practice Scales (§ 07)', 'Schedule a Walkthrough (§ 12)'],
@@ -63,7 +63,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_3_library: {
     key: 'image_3_library',
     originalAssetPath: 'images/image_3.png',
-    src: '/src/assets/images/chambers_library_wide_1798092547452.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_library_wide_1798092547452.jpg`,
     objectPositionClass: 'object-[center_40%] lg:object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Centralized Practice Management (§ 02)', 'About (§ 10)'],
@@ -71,7 +71,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_4_comparison: {
     key: 'image_4_comparison',
     originalAssetPath: 'images/image_4.png',
-    src: '/src/assets/images/chambers_writing_desk_1798092546068.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_writing_desk_1798092546068.jpg`,
     objectPositionClass: 'object-[60%_center] lg:object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Manual Practice vs. Digital Clarity (§ 03)'],
@@ -79,7 +79,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_5_desk: {
     key: 'image_5_desk',
     originalAssetPath: 'images/image_5.png',
-    src: '/src/assets/images/chambers_writing_desk_1798092546068.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_writing_desk_1798092546068.jpg`,
     objectPositionClass: 'object-[65%_center] lg:object-[70%_center]',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Core Practice Modules (§ 04)', 'Practice Outcomes (§ 08)'],
@@ -87,7 +87,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_6_corridor: {
     key: 'image_6_corridor',
     originalAssetPath: 'images/image_6.png',
-    src: '/src/assets/images/chambers_corridor_depth_1798092546946.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_corridor_depth_1798092546946.jpg`,
     objectPositionClass: 'object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: [
@@ -99,7 +99,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_7_vault: {
     key: 'image_7_vault',
     originalAssetPath: 'images/image_7.png',
-    src: '/src/assets/images/chambers_archive_vault_1798092547574.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_archive_vault_1798092547574.jpg`,
     objectPositionClass: 'object-[35%_center] lg:object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Confidentiality & Security (§ 09)'],
@@ -107,7 +107,7 @@ export const SCENE_ASSETS: Record<SceneAssetKey, SceneAssetEntry> = {
   image_8_alcove: {
     key: 'image_8_alcove',
     originalAssetPath: 'images/image_8.png',
-    src: '/src/assets/images/chambers_bookshelf_study_1798092545542.jpg',
+    src: `${import.meta.env.BASE_URL}src/assets/images/chambers_bookshelf_study_1798092545542.jpg`,
     objectPositionClass: 'object-[center_25%] lg:object-center',
     status: 'original-missing-using-existing-local-preview',
     usedIn: ['Common Questions (§ 11)'],

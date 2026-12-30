@@ -1,4 +1,4 @@
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { BrandMark } from '@/components/brand-mark';
 import { ThemedText } from '@/components/themed-text';
@@ -67,7 +67,9 @@ export function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthSh
           {Platform.OS === 'web' ? (
             <Pressable
               accessibilityRole="link"
-              onPress={() => void Linking.openURL('/?landing=1')}
+              onPress={() => {
+                if (typeof window !== 'undefined') window.location.assign('/overview/index.html');
+              }}
               style={styles.homeLink}
             >
               <ThemedText type="mono" tone="noir" style={styles.homeLinkText}>
@@ -120,8 +122,8 @@ const styles = StyleSheet.create({
   },
   brandWordmark: {
     fontFamily: Fonts.display,
-    fontSize: 28,
-    lineHeight: 32,
+    fontSize: 24,
+    lineHeight: 29,
     color: Tokens.parchment,
     letterSpacing: -0.2,
   },
@@ -134,8 +136,8 @@ const styles = StyleSheet.create({
   },
   captionTitle: {
     fontFamily: Fonts.display,
-    fontSize: 38,
-    lineHeight: 42,
+    fontSize: 29,
+    lineHeight: 35,
     color: Tokens.parchment,
     letterSpacing: -0.4,
   },
@@ -167,15 +169,15 @@ const styles = StyleSheet.create({
   },
   mobileBrandText: {
     fontFamily: Fonts.display,
-    fontSize: 24,
+    fontSize: 22,
     color: Tokens.parchment,
   },
   headerBlock: {
     gap: 8,
   },
   title: {
-    fontSize: 36,
-    lineHeight: 40,
+    fontSize: 31,
+    lineHeight: 37,
   },
   subtitle: {
     fontSize: 14,

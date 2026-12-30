@@ -159,6 +159,32 @@ class AuthAndRoleMatrixTest extends AbstractApiTest {
     }
 
     @Test
+    void invalidTaskAndHearingFieldsReturnSafeActionableErrors() throws Exception {
+        UUID caseId = createCase(adminToken, createCourt("Date validation court"), null, null);
+        String endpoint = "/api/v1/cases/" + caseId + "/hearings";
+        perform(post("/api/v1/tasks"), adminToken, Map.of("title", "Fictional task", "dueDate", "31/01/2027"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("dueDate: Enter a valid calendar date (YYYY-MM-DD)"));
+        perform(post(endpoint), adminToken, Map.of("hearingDate", "2027-13-01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("hearingDate: Enter a valid calendar date (YYYY-MM-DD)"));
+        perform(post("/api/v1/tasks"), adminToken, Map.of("title", "Fictional task", "assignedToId", "bad-id"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("assignedToId: Choose a valid option"));
+
+        String date = LocalDate.now().plusDays(18).toString();
+        perform(post("/api/v1/tasks"), adminToken, Map.of("title", "Fictional valid task", "caseId", caseId, "dueDate", date))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dueDate").value(date));
+        perform(post(endpoint), adminToken, Map.of("hearingDate", date))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.hearingDate").value(date));
+    }
+
+    @Test
     void repeatedFailedLoginsTriggerRateLimitAndCaseUpdateEnforcesOptimisticLock() throws Exception {
         String email = "bruteforce-" + UUID.randomUUID() + "@example.test";
         for (int i = 0; i < 10; i++) {

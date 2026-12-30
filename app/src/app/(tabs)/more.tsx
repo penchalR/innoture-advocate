@@ -22,8 +22,11 @@ export default function MoreScreen() {
     setSwitchingId(officeId);
     setSwitchError('');
     try {
-      await switchOffice(officeId);
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
       router.replace('/(tabs)');
+      await switchOffice(officeId);
     } catch (err) {
       setSwitchError(errorMessage(err));
     } finally {

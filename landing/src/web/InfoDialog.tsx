@@ -66,12 +66,12 @@ export function InfoDialog({ topic, onClose }: InfoDialogProps) {
         <div>
           <div className="flex items-start justify-between gap-4 border-b border-outline px-6 py-5">
             <div>
-              <p className="font-mono text-xs font-medium tracking-[0.14em] text-champagne uppercase">
+              <p className="font-body text-xs font-medium tracking-[0.07em] text-champagne uppercase">
                 {content.eyebrow}
               </p>
               <h2
                 id="vd-dialog-title"
-                className="mt-1.5 font-display text-[28px] leading-tight text-parchment"
+                className="mt-1.5 font-display text-[24px] leading-tight text-parchment"
               >
                 {content.title}
               </h2>
@@ -91,7 +91,7 @@ export function InfoDialog({ topic, onClose }: InfoDialogProps) {
               {content.body}
             </p>
             {(content.note || routeLabel) && (
-              <div className="border-t border-outline pt-4 font-mono text-xs leading-relaxed text-stone">
+              <div className="border-t border-outline pt-4 font-body text-xs leading-relaxed text-stone">
                 {routeLabel && <div className="mb-1 text-champagne">{routeLabel}</div>}
                 {content.note && <div>{content.note}</div>}
               </div>

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -69,20 +70,22 @@ public class AiJobService {
     private final CaseRepository cases;
     private final AuditService audit;
     private final AiContextBuilder contextBuilder;
+    private final Environment environment;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
     public AiJobService(JdbcTemplate jdbc, CaseRepository cases, AuditService audit,
-                        AiContextBuilder contextBuilder) {
+                        AiContextBuilder contextBuilder, Environment environment) {
         this.jdbc = jdbc;
         this.cases = cases;
         this.audit = audit;
         this.contextBuilder = contextBuilder;
+        this.environment = environment;
     }
 
     /** Convenience constructor for isolated tests without AiContextBuilder. */
     AiJobService(JdbcTemplate jdbc, CaseRepository cases, AuditService audit) {
-        this(jdbc, cases, audit, null);
+        this(jdbc, cases, audit, null, null);
     }
 
     @Transactional
@@ -123,6 +126,9 @@ public class AiJobService {
                     command.payload().documentIds(), command.payload().templateId(),
                     command.payload().docType(), command.payload().summaryType(),
                     command.payload().language(), command.payload().instructions());
+        }
+        if (environment != null) {
+            AiRoute.ensureJobProcessingAvailable(environment);
         }
         String payloadJson;
         if (command.payload().instructions() != null && command.payload().instructions().length() > 1500) {
@@ -294,6 +300,12 @@ public class AiJobService {
      */
     @Transactional
     public boolean complete(UUID jobId, String leaseOwner, UUID leaseToken, String resultType, String resultRef) {
+        return complete(jobId, leaseOwner, leaseToken, resultType, resultRef, null, null);
+    }
+
+    @Transactional
+    public boolean complete(UUID jobId, String leaseOwner, UUID leaseToken, String resultType, String resultRef,
+                            String provider, String model) {
         if (leaseToken == null || resultRef == null || resultRef.isBlank()) {
             throw new IllegalArgumentException("leaseToken and real resultRef are required to complete a job");
         }
@@ -305,6 +317,8 @@ public class AiJobService {
                    SET status = 'SUCCEEDED',
                        result_type = ?,
                        result_ref = ?,
+                       provider = COALESCE(?, provider),
+                       model = COALESCE(?, model),
                        error_code = NULL,
                        error_message = NULL,
                        lease_owner = NULL,
@@ -313,7 +327,7 @@ public class AiJobService {
                        completed_at = now(),
                        updated_at = now()
                  WHERE id = ? AND status = 'RUNNING' AND lease_owner = ? AND lease_token = ?
-                """, resultType, resultRef, jobId, leaseOwner, leaseToken);
+                """, resultType, resultRef, provider, model, jobId, leaseOwner, leaseToken);
         return updated == 1;
     }
 

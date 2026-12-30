@@ -44,6 +44,7 @@ import org.springframework.mock.web.MockMultipartFile;
  * - Document lifecycle: rescan, replace (OUTDATED_VERSION in sourceRefStatuses), archive
  * - LibreOfficePdfRenderer fail-closed 503 when soffice binary absent + invalid-payload guards
  */
+@org.springframework.test.context.TestPropertySource(properties = "app.pdf.libreoffice.binary=/nonexistent/soffice")
 class V12IntegrationTest extends AbstractApiTest {
 
     @Autowired JdbcTemplate jdbc;
@@ -198,6 +199,21 @@ class V12IntegrationTest extends AbstractApiTest {
         UUID newOfficeId = UUID.fromString(approved.get("provisionedOfficeId").asText());
         String initToken = approved.get("initialInvitation").get("devToken").asText();
         assertThat(initToken).isNotBlank();
+
+        // The provisioned office cannot log in yet. Only the platform reviewer can resend its initial invitation.
+        authed(post("/api/v1/admin/signup-requests/" + reqId + "/resend-invitation"), adminToken)
+                .andExpect(status().isForbidden());
+        JsonNode listed = objectMapper.readTree(getJson("/api/v1/admin/signup-requests?status=APPROVED", pTok)
+                .getResponse().getContentAsString());
+        assertThat(listed.toString()).contains(reqId.toString(), "initialInvitation", "DEV_ONLY");
+        JsonNode renewed = objectMapper.readTree(authed(post("/api/v1/admin/signup-requests/" + reqId + "/resend-invitation"), pTok)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(renewed.get("devToken").asText()).isNotEqualTo(initToken);
+        mockMvc.perform(post("/api/v1/public/invitations/accept")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", initToken, "password", "FounderPass!99"))))
+                .andExpect(status().isNotFound());
+        initToken = renewed.get("devToken").asText();
 
         // Accept initial admin invitation -> becomes active ADMIN in new office!
         mockMvc.perform(post("/api/v1/public/invitations/accept")

@@ -29,6 +29,18 @@ export function isValidISO(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && toISO(parsed) === value;
 }
 
+export const DATE_INPUT_HINT = 'Enter a valid date as DD/MM/YYYY or YYYY-MM-DD.';
+
+/** Converts a typed day-first or ISO calendar date to the API's ISO format. */
+export function normalizeDateInput(value: string): string | null {
+  const input = value.trim();
+  const dayFirst = /^(\d{1,2})([/-])(\d{1,2})\2(\d{4})$/.exec(input);
+  const iso = dayFirst
+    ? `${dayFirst[4]}-${dayFirst[3].padStart(2, '0')}-${dayFirst[1].padStart(2, '0')}`
+    : input;
+  return isValidISO(iso) ? iso : null;
+}
+
 /** Monday-based week containing the given date. */
 export function weekStart(iso: string): string {
   const date = parseISO(iso);

@@ -18,7 +18,7 @@ export function SiteFooter({ onRequestDemo, onOpenTopic }: SiteFooterProps) {
           <div className="space-y-4 md:col-span-5">
             <div className="flex items-center gap-3">
               <BrandMark size={28} />
-              <span className="font-display text-[24px] leading-none text-parchment">
+              <span className="font-display text-[22px] leading-none text-parchment">
                 {BRAND_INFO.productName}
               </span>
             </div>
@@ -126,7 +126,7 @@ export function SiteFooter({ onRequestDemo, onOpenTopic }: SiteFooterProps) {
           <span>
             © 2026 {BRAND_INFO.companyName} · {BRAND_INFO.productName}. All rights reserved.
           </span>
-          <span className="font-mono text-xs text-stone">
+          <span className="font-body text-xs text-stone">
             Public Product Preview · Fictional Demonstration Data
           </span>
         </div>

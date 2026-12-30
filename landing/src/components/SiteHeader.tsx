@@ -46,7 +46,7 @@ export function SiteHeader({ activeSection, isScrolled, onRequestDemo, onOpenLog
           className="inline-flex shrink-0 items-center gap-3 whitespace-nowrap rounded-[2px] focus-visible:outline-2 focus-visible:outline-champagne"
         >
           <BrandMark size={30} />
-          <span className="font-display text-[24px] leading-none tracking-[-0.01em] text-parchment whitespace-nowrap">
+          <span className="font-display text-[22px] leading-none tracking-[-0.01em] text-parchment whitespace-nowrap">
             {BRAND_INFO.productName}
           </span>
         </a>

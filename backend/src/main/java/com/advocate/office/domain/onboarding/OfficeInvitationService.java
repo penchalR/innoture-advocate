@@ -206,6 +206,26 @@ public class OfficeInvitationService {
         if (!"ADMIN".equals(actor.role())) {
             throw ApiException.forbidden("Only office administrators may resend invitations");
         }
+        return resendForOffice(actor, actor.officeId(), invitationId);
+    }
+
+    // Called only after OfficeSignupService checks platform administrator privileges.
+    InvitationView resendInitial(CurrentUser actor, UUID signupRequestId) {
+        InvitationView existing = initialInvitation(signupRequestId);
+        if (existing == null) throw ApiException.notFound("Initial invitation not found");
+        return resendForOffice(actor, existing.officeId(), existing.id());
+    }
+
+    InvitationView initialInvitation(UUID signupRequestId) {
+        var rows = jdbc.query("""
+                SELECT office_id, id FROM office_invitations
+                WHERE signup_request_id = ? ORDER BY created_at DESC LIMIT 1
+                """, (rs, i) -> findOne(rs.getObject("office_id", UUID.class),
+                rs.getObject("id", UUID.class), null), signupRequestId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private InvitationView resendForOffice(CurrentUser actor, UUID officeId, UUID invitationId) {
         String rawToken = generateToken();
         String tokenHash = sha256Hex(rawToken);
         OffsetDateTime newExpiry = OffsetDateTime.now().plusHours(expiryHours);
@@ -216,24 +236,24 @@ public class OfficeInvitationService {
                        status = 'PENDING',
                        resent_count = resent_count + 1
                  WHERE office_id = ? AND id = ? AND status IN ('PENDING', 'EXPIRED')
-                """, tokenHash, newExpiry, actor.officeId(), invitationId);
+                """, tokenHash, newExpiry, officeId, invitationId);
         if (updated == 0) {
             Integer exists = jdbc.queryForObject(
                     "SELECT count(*) FROM office_invitations WHERE office_id = ? AND id = ?",
-                    Integer.class, actor.officeId(), invitationId);
+                    Integer.class, officeId, invitationId);
             if (exists == null || exists == 0) {
                 throw ApiException.notFound("Invitation not found");
             }
             throw ApiException.conflict("Accepted or revoked invitations cannot be resent");
         }
-        InvitationView row = findOne(actor.officeId(), invitationId, null);
-        String officeName = lookupOfficeName(actor.officeId());
+        InvitationView row = findOne(officeId, invitationId, null);
+        String officeName = lookupOfficeName(officeId);
         EmailDeliveryService.DeliveryResult delivery = emailDelivery.sendInvitation(
                 row.email(), row.fullName(), officeName, row.role(), rawToken, newExpiry.toString());
         recordDelivery(invitationId, delivery, true);
         audit.record(actor.officeId(), "office_invitation", invitationId.toString(), "invite_resend", actor.id(),
                 Map.of("deliveryStatus", delivery.status().name()));
-        return findOne(actor.officeId(), invitationId, exposeDevToken ? rawToken : null);
+        return findOne(officeId, invitationId, exposeDevToken ? rawToken : null);
     }
 
     @Transactional

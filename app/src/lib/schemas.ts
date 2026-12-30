@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { isValidISO } from '@/lib/date';
+import { DATE_INPUT_HINT, normalizeDateInput } from '@/lib/date';
 
 const optionalText = z
   .string()
@@ -11,15 +11,23 @@ const optionalText = z
 const optionalDate = z
   .string()
   .trim()
-  .transform((value) => (value === '' ? undefined : value))
-  .refine((value) => value === undefined || isValidISO(value), {
-    message: 'Use the YYYY-MM-DD date format.',
+  .transform((value, ctx) => {
+    if (!value) return undefined;
+    const date = normalizeDateInput(value);
+    if (date === null) {
+      ctx.addIssue({ code: 'custom', message: DATE_INPUT_HINT });
+      return z.NEVER;
+    }
+    return date;
   })
   .optional();
 
 export const caseFormSchema = z.object({
   caseNumber: z.string().trim().min(1, 'Case number is required.'),
-  caseYear: z.coerce.number().int().min(1900).max(2200).optional(),
+  caseYear: z.preprocess(
+    (value) => typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.coerce.number().int().min(1900).max(2200).optional(),
+  ),
   cnrNumber: optionalText,
   caseTypeId: z.string().trim().min(1, 'Case type is required.'),
   title: z.string().trim().min(1, 'Title is required.'),

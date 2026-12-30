@@ -15,7 +15,7 @@ import {
 } from '@/components/ui';
 import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
-import { formatFriendly } from '@/lib/date';
+import { DATE_INPUT_HINT, formatFriendly, normalizeDateInput } from '@/lib/date';
 import {
   useCase,
   useCaseHistory,
@@ -84,14 +84,16 @@ export default function CaseDetailScreen() {
   };
 
   const submitHearing = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(hearingDate.trim())) {
-      setScheduleError('Enter a valid hearing date (YYYY-MM-DD).');
+    if (scheduleHearing.isPending) return;
+    const date = normalizeDateInput(hearingDate);
+    if (date === null) {
+      setScheduleError(`Hearing date: ${DATE_INPUT_HINT}`);
       return;
     }
     setScheduleError('');
     try {
       await scheduleHearing.mutateAsync({
-        hearingDate: hearingDate.trim(),
+        hearingDate: date,
         hearingPurposeId: hearingPurposeId || undefined,
         hearingTime: hearingTime.trim() || undefined,
         courtHall: courtHall.trim() || undefined,
@@ -196,7 +198,7 @@ export default function CaseDetailScreen() {
               <View style={styles.inlineForm}>
                 <View style={isDesktop ? styles.formRow : styles.formCol}>
                   <View style={styles.flexOne}>
-                    <TextField label="Hearing date *" value={hearingDate} onChangeText={setHearingDate} placeholder="YYYY-MM-DD" />
+                    <TextField label="Hearing date *" value={hearingDate} onChangeText={setHearingDate} placeholder="DD/MM/YYYY or YYYY-MM-DD" />
                   </View>
                   <View style={styles.flexOne}>
                     <SelectField label="Purpose" options={purposeOptions} value={hearingPurposeId} onChange={setHearingPurposeId} />

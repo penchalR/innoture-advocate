@@ -63,6 +63,7 @@ import org.springframework.mock.web.MockMultipartFile;
  *   Indic UTF-8 preservation in .docx, Indic fail-closed 400 in .pdf, multi-page pagination,
  *   draft watermark, and rendered PDF PNG artifact for visual inspection.
  */
+@org.springframework.test.context.TestPropertySource(properties = "app.pdf.libreoffice.binary=/nonexistent/soffice")
 class Phase11FeatureTest extends AbstractApiTest {
 
     @Autowired JdbcTemplate jdbc;

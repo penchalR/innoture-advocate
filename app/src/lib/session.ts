@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { Platform } from 'react-native';
 
-import { api, getRequestSessionEpoch, resetRequestSession } from '@/lib/api';
+import { api, ApiError, getRequestSessionEpoch, resetRequestSession, setSessionExpiredHandler } from '@/lib/api';
 import { readToken, writeToken } from '@/lib/token-store';
 import type { AuthUser, LoginResponse, MembershipView } from '@/lib/types';
 import { queryClient } from '@/lib/query-client';
@@ -28,11 +28,18 @@ interface SessionState {
   pendingSelectionToken: string | null;
   pendingMemberships: MembershipView[];
   hydrated: boolean;
+  sessionNotice: string | null;
   hydrate: () => Promise<void>;
   login: (email: string, password: string, officeId?: string) => Promise<{ officeSelectionRequired: boolean }>;
   selectOffice: (officeId: string) => Promise<void>;
   switchOffice: (officeId: string) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (notice?: string) => Promise<void>;
+}
+
+function ensureCurrentSession(epoch: number) {
+  if (epoch !== getRequestSessionEpoch()) {
+    throw new ApiError('SESSION_CHANGED', 'Session changed. Please try again.', 0);
+  }
 }
 
 export const useSession = create<SessionState>((set, get) => ({
@@ -42,6 +49,7 @@ export const useSession = create<SessionState>((set, get) => ({
   pendingSelectionToken: null,
   pendingMemberships: [],
   hydrated: false,
+  sessionNotice: null,
 
   hydrate: async () => {
     const epoch = getRequestSessionEpoch();
@@ -68,13 +76,16 @@ export const useSession = create<SessionState>((set, get) => ({
       }
       clearPrivateSessionState();
       setWorkspaceCookie(false);
+      const clearToken = writeToken(null);
       set({ token: null, user: null, memberships: [], hydrated: true });
-      await writeToken(null);
+      await clearToken;
     }
   },
 
   login: async (email, password, officeId) => {
     const epoch = clearPrivateSessionState();
+    setWorkspaceCookie(false);
+    const clearToken = writeToken(null);
     set({
       token: null,
       user: null,
@@ -82,19 +93,16 @@ export const useSession = create<SessionState>((set, get) => ({
       pendingSelectionToken: null,
       pendingMemberships: [],
       hydrated: true,
+      sessionNotice: null,
     });
-    await writeToken(null);
-    if (epoch !== getRequestSessionEpoch()) {
-      return { officeSelectionRequired: false };
-    }
+    await clearToken;
+    ensureCurrentSession(epoch);
     const payload: Record<string, unknown> = { email, password };
     if (officeId) {
       payload.officeId = officeId;
     }
     const data = await api.post<LoginResponse>('/auth/login', payload);
-    if (epoch !== getRequestSessionEpoch()) {
-      return { officeSelectionRequired: false };
-    }
+    ensureCurrentSession(epoch);
     if (data.officeSelectionRequired && data.selectionToken) {
       set({
         pendingSelectionToken: data.selectionToken,
@@ -107,9 +115,7 @@ export const useSession = create<SessionState>((set, get) => ({
       throw new Error('Authentication did not return a valid session token.');
     }
     await writeToken(data.token);
-    if (epoch !== getRequestSessionEpoch()) {
-      return { officeSelectionRequired: false };
-    }
+    ensureCurrentSession(epoch);
     queryClient.clear();
     setWorkspaceCookie(true);
     set({
@@ -130,13 +136,12 @@ export const useSession = create<SessionState>((set, get) => ({
     }
     const epoch = clearPrivateSessionState();
     const data = await api.post<LoginResponse>('/auth/select-office', { selectionToken, officeId });
-    if (epoch !== getRequestSessionEpoch()) {
-      return;
-    }
+    ensureCurrentSession(epoch);
     if (!data.token || !data.user) {
       throw new Error('Office selection did not return a valid session.');
     }
     await writeToken(data.token);
+    ensureCurrentSession(epoch);
     queryClient.clear();
     setWorkspaceCookie(true);
     set({
@@ -150,12 +155,14 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   switchOffice: async (officeId) => {
+    const previousEpoch = getRequestSessionEpoch();
     const data = await api.post<LoginResponse>('/auth/switch-office', { officeId });
+    ensureCurrentSession(previousEpoch);
     if (!data.token || !data.user) {
       throw new Error('Office switch did not return a valid session.');
     }
-    clearPrivateSessionState();
-    await writeToken(data.token);
+    const epoch = clearPrivateSessionState();
+    const persistToken = writeToken(data.token);
     setWorkspaceCookie(true);
     set({
       token: data.token,
@@ -165,11 +172,14 @@ export const useSession = create<SessionState>((set, get) => ({
       pendingMemberships: [],
       hydrated: true,
     });
+    await persistToken;
+    ensureCurrentSession(epoch);
   },
 
-  logout: async () => {
+  logout: async (notice) => {
     clearPrivateSessionState();
     setWorkspaceCookie(false);
+    const clearToken = writeToken(null);
     set({
       token: null,
       user: null,
@@ -177,10 +187,15 @@ export const useSession = create<SessionState>((set, get) => ({
       pendingSelectionToken: null,
       pendingMemberships: [],
       hydrated: true,
+      sessionNotice: notice ?? null,
     });
-    await writeToken(null);
+    await clearToken;
   },
 }));
+
+setSessionExpiredHandler(() => {
+  void useSession.getState().logout('Your session expired. Please sign in again.');
+});
 
 export function isAdmin(user: AuthUser | null): boolean {
   return user?.role === 'ADMIN';

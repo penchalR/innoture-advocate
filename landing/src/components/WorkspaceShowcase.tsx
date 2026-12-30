@@ -157,7 +157,7 @@ export function WorkspaceShowcase({ onRequestDemo, onOpenLogin }: WorkspaceShowc
                 § 05 · Workspace Preview
               </p>
               <h2
-                className="mt-3 font-display text-[clamp(2rem,4vw,3.1rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
+                className="mt-3 font-display text-[clamp(1.9rem,3.5vw,2.75rem)] leading-[1.08] tracking-[-0.015em] text-parchment"
                 style={{ textWrap: 'balance' }}
               >
                 <span className="vd-text-mask">

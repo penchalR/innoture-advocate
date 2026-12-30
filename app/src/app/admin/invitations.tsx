@@ -14,7 +14,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { Radius, Spacing, Workspace } from '@/constants/theme';
-import { api, errorMessage } from '@/lib/api';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatFriendly } from '@/lib/date';
 import { isAdmin, useSession } from '@/lib/session';
 import type { InvitationView, Role, SignupRequestView } from '@/lib/types';
@@ -24,6 +24,18 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'ADVOCATE', label: 'Advocate' },
   { value: 'ASSISTANT', label: 'Assistant' },
 ];
+
+function deliveryMessage(invitation: InvitationView): string {
+  if (invitation.deliveryStatus === 'SENT') return 'Email accepted by the mail server.';
+  if (invitation.deliveryStatus === 'DEV_ONLY') {
+    return invitation.devToken
+      ? `Development mode: email was not sent. Copy this invitation token: ${invitation.devToken}`
+      : 'Development mode: email was not sent.';
+  }
+  if (invitation.deliveryStatus === 'NOT_CONFIGURED' || invitation.deliveryStatus === 'FAILED')
+    return `Email was not sent. ${invitation.deliveryError ?? 'Check mail configuration and resend.'}`;
+  return 'Email delivery is pending.';
+}
 
 export default function InvitationsScreen() {
   const user = useSession((state) => state.user);
@@ -75,11 +87,7 @@ export default function InvitationsScreen() {
         email: email.trim(),
         role,
       });
-      setMessage(
-        created.devToken
-          ? `Invitation created (${created.deliveryStatus}). Dev token: ${created.devToken}`
-          : `Invitation created (delivery: ${created.deliveryStatus ?? 'PENDING'}).`,
-      );
+      setMessage(`Invitation created. ${deliveryMessage(created)}`);
       setFullName('');
       setEmail('');
       refresh();
@@ -95,7 +103,7 @@ export default function InvitationsScreen() {
     setMessage('');
     try {
       const res = await api.post<InvitationView>(path);
-      setMessage(res.devToken ? `${successLabel}. Dev token: ${res.devToken}` : `${successLabel}.`);
+      setMessage(res.status === 'REVOKED' ? successLabel : deliveryMessage(res));
       refresh();
     } catch (err) {
       setError(errorMessage(err));
@@ -108,12 +116,7 @@ export default function InvitationsScreen() {
     try {
       const res = await api.post<SignupRequestView>(`/admin/signup-requests/${id}/review`, { decision });
       if (decision === 'APPROVE') {
-        const tok = res.initialInvitation?.devToken;
-        setMessage(
-          tok
-            ? `Office approved & provisioned (${res.provisionedOfficeId}). Initial admin token: ${tok}`
-            : `Office approved & provisioned (${res.provisionedOfficeId}).`,
-        );
+        setMessage(`Office approved and provisioned. ${res.initialInvitation ? deliveryMessage(res.initialInvitation) : 'Initial invitation unavailable.'}`);
       } else {
         setMessage('Signup request rejected.');
       }
@@ -177,6 +180,11 @@ export default function InvitationsScreen() {
         ))}
       </View>
 
+      {signupQuery.isError ? (
+        signupQuery.error instanceof ApiError && signupQuery.error.status === 403
+          ? <View style={styles.pad}><ThemedText type="muted">Office registration requests require a platform administrator. Office administrators can manage their own member invitations above.</ThemedText></View>
+          : <ErrorView message={errorMessage(signupQuery.error)} onRetry={() => void signupQuery.refetch()} />
+      ) : null}
       {Array.isArray(signupQuery.data) && signupQuery.data.length > 0 ? (
         <View style={styles.ledger}>
           <View style={styles.sheetHead}>
@@ -193,12 +201,19 @@ export default function InvitationsScreen() {
                   {req.contactName} · {req.contactEmail}
                   {req.state ? ` · ${req.state}` : ''}
                 </ThemedText>
+                {req.initialInvitation ? (
+                  <ThemedText type="muted">Initial admin invitation: {req.initialInvitation.status} · Delivery: {req.initialInvitation.deliveryStatus ?? 'PENDING'}</ThemedText>
+                ) : null}
               </View>
               {req.status === 'PENDING' ? (
                 <View style={styles.actions}>
                   <ThemedButton title="Approve & provision" variant="primary" small onPress={() => void reviewSignup(req.id, 'APPROVE')} />
                   <ThemedButton title="Reject" variant="danger" small onPress={() => void reviewSignup(req.id, 'REJECT')} />
                 </View>
+              ) : req.status === 'APPROVED' && req.initialInvitation &&
+                ['PENDING', 'EXPIRED'].includes(req.initialInvitation.status) ? (
+                <ThemedButton title="Resend initial invitation" variant="secondary" small
+                  onPress={() => void handleAction(`/admin/signup-requests/${req.id}/resend-invitation`, 'Invitation resent')} />
               ) : null}
             </View>
           ))}

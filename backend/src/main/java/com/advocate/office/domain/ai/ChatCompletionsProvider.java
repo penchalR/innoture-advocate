@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.http.*;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -22,9 +23,27 @@ class ChatCompletionsProvider implements ChatProvider {
 
     public Completion generate(AiRoute route, String instructions, String source, int outputLimit)
             throws IOException, InterruptedException, ProviderFailure {
-        var body = Map.of("model", route.model(), "stream", false,
-                route.provider().equals("groq") ? "max_completion_tokens" : "max_tokens", outputLimit,
-                "messages", List.of(Map.of("role","system","content",instructions), Map.of("role","user","content",source)));
+        return generate(route, instructions, source, outputLimit, false);
+    }
+
+    @Override
+    public Completion generateStructured(AiRoute route, String instructions, String source, int outputLimit)
+            throws IOException, InterruptedException, ProviderFailure {
+        return generate(route, instructions, source, outputLimit, true);
+    }
+
+    private Completion generate(AiRoute route, String instructions, String source, int outputLimit, boolean structured)
+            throws IOException, InterruptedException, ProviderFailure {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", route.model());
+        body.put("stream", false);
+        body.put(route.provider().equals("groq") ? "max_completion_tokens" : "max_tokens", outputLimit);
+        body.put("messages", List.of(Map.of("role", "system", "content", instructions), Map.of("role", "user", "content", source)));
+        if (structured && route.provider().equals("ollama")) {
+            body.put("response_format", Map.of("type", "json_object"));
+            body.put("reasoning_effort", "none");
+            body.put("temperature", 0);
+        }
         var builder = HttpRequest.newBuilder(route.endpoint()).timeout(Duration.ofSeconds(90))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));

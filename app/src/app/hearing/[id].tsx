@@ -5,9 +5,10 @@ import { Controller, useForm } from 'react-hook-form';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedButton } from '@/components/themed-touchable';
-import { Chip, ChipRow, Screen, SelectField, TextField } from '@/components/ui';
+import { Chip, ChipRow, ErrorView, LoadingView, Screen, SelectField, TextField } from '@/components/ui';
 import { Fonts, Radius, Spacing, Workspace } from '@/constants/theme';
 import { errorMessage } from '@/lib/api';
+import { DATE_INPUT_HINT, normalizeDateInput } from '@/lib/date';
 import {
   useRecordProceedings,
   useReference,
@@ -71,7 +72,8 @@ export default function HearingUpdateScreen() {
     setSubmitError('');
     const parsed = hearingUpdateSchema.safeParse(rawValues);
     if (!parsed.success) {
-      setError('proceedings', { message: zodMessage(parsed.error) ?? 'Please review the form.' });
+      const field = parsed.error.issues[0]?.path[0] as keyof HearingUpdateValues | undefined;
+      setError(field ?? 'proceedings', { message: zodMessage(parsed.error) ?? 'Please review the form.' });
       return;
     }
     setBusy(true);
@@ -99,8 +101,10 @@ export default function HearingUpdateScreen() {
   });
 
   const submitReschedule = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate.trim())) {
-      setSubmitError('Enter a valid new hearing date (YYYY-MM-DD).');
+    if (busy) return;
+    const date = normalizeDateInput(newDate);
+    if (date === null) {
+      setSubmitError(`New hearing date: ${DATE_INPUT_HINT}`);
       return;
     }
     setSubmitError('');
@@ -108,7 +112,7 @@ export default function HearingUpdateScreen() {
     try {
       await rescheduleHearing.mutateAsync({
         hearingId,
-        hearingDate: newDate.trim(),
+        hearingDate: date,
         reason: reason.trim() || undefined,
       });
       goBack();
@@ -148,6 +152,8 @@ export default function HearingUpdateScreen() {
 
       {mode === 'proceedings' ? (
         <View style={styles.sheet}>
+          {reference.isLoading ? <LoadingView label="Loading office reference options…" /> : null}
+          {reference.isError ? <ErrorView message={errorMessage(reference.error)} onRetry={() => void reference.refetch()} /> : null}
           <Controller
             control={control}
             name="attendedAdvocateId"
@@ -226,7 +232,7 @@ export default function HearingUpdateScreen() {
             )}
           />
           <View style={styles.endRow}>
-            <ThemedButton title={busy ? 'Saving…' : 'Record proceedings'} variant="primary" onPress={() => void submitProceedings()} disabled={busy} />
+            <ThemedButton title={busy ? 'Saving…' : 'Record proceedings'} variant="primary" onPress={() => void submitProceedings()} disabled={busy || !reference.data} />
           </View>
         </View>
       ) : (
@@ -234,7 +240,7 @@ export default function HearingUpdateScreen() {
           <ThemedText type="muted">
             Reschedule updates this scheduled listing and maintains the case&apos;s next hearing date and audit log.
           </ThemedText>
-          <TextField label="New hearing date *" value={newDate} onChangeText={setNewDate} placeholder="YYYY-MM-DD" />
+          <TextField label="New hearing date *" value={newDate} onChangeText={setNewDate} placeholder="DD/MM/YYYY or YYYY-MM-DD" />
           <TextField label="Reason for reschedule" value={reason} onChangeText={setReason} multiline placeholder="e.g. Judge on leave / adjourned on request" />
           <View style={styles.endRow}>
             <ThemedButton title={busy ? 'Updating…' : 'Reschedule hearing'} variant="primary" onPress={() => void submitReschedule()} disabled={busy} />

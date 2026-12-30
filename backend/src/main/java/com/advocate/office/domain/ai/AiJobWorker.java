@@ -151,7 +151,7 @@ public class AiJobWorker {
                             validated.sections(), validated.sourceRefs(), validated.missingInfo(),
                             String.join("; ", validated.uncertaintyNotes()));
                     boolean completed = jobs.complete(
-                            job.id(), owner, token, "DRAFT", draft.id().toString());
+                            job.id(), owner, token, "DRAFT", draft.id().toString(), genResult.provider(), genResult.model());
                     if (!completed) {
                         status.setRollbackOnly();
                     }
@@ -167,7 +167,7 @@ public class AiJobWorker {
                             validated.content(), validated.sourceRefs(),
                             validated.coverage(), validated.warnings());
                     boolean completed = jobs.complete(
-                            job.id(), owner, token, "SUMMARY", summary.id().toString());
+                            job.id(), owner, token, "SUMMARY", summary.id().toString(), genResult.provider(), genResult.model());
                     if (!completed) {
                         status.setRollbackOnly();
                     }

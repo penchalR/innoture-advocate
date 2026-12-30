@@ -23,6 +23,36 @@ class AiGenerationTest {
         assertThatThrownBy(() -> service.localDocument(user, AiGeneration.Task.SUMMARY, "private")).isInstanceOf(ApiException.class);
         verifyNoInteractions(provider, usage);
     }
+    @Test void structuredCaseGenerationRequiresConfirmedLocalOnlyRoute() {
+        assertThatThrownBy(() -> service.generateStructured(user, AiGeneration.Task.DRAFT, "DRAFT", "private evidence"))
+                .isInstanceOf(ApiException.class);
+        env.setProperty("app.ai.development.provider", "ollama");
+        assertThatThrownBy(() -> service.generateStructured(user, AiGeneration.Task.SUMMARY, "SUMMARY", "private evidence"))
+                .isInstanceOf(ApiException.class);
+        verifyNoInteractions(provider, usage);
+    }
+    @Test void disabledWorkerRejectsNewJobsAndEnabledWorkerRequiresSafeRoute() {
+        assertThatThrownBy(() -> AiRoute.ensureJobProcessingAvailable(env))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("ai_worker_disabled"));
+        env.setProperty("app.ai.worker.enabled", "true");
+        assertThatThrownBy(() -> AiRoute.ensureJobProcessingAvailable(env)).isInstanceOf(ApiException.class);
+        env.setProperty("app.ai.development.provider", "ollama");
+        env.setProperty("app.ai.development.local-only-confirmed", "true");
+        assertThatCode(() -> AiRoute.ensureJobProcessingAvailable(env)).doesNotThrowAnyException();
+        env.setActiveProfiles("gcp");
+        assertThatThrownBy(() -> AiRoute.ensureJobProcessingAvailable(env)).isInstanceOf(ApiException.class);
+    }
+    @Test void structuredLocalGenerationSuppliesRequiredFields() throws Exception {
+        env.setProperty("app.ai.development.provider", "ollama");
+        env.setProperty("app.ai.development.local-only-confirmed", "true");
+        when(provider.generateStructured(any(), anyString(), anyString(), anyInt()))
+                .thenReturn(new ChatProvider.Completion("{}", 12, 6));
+        assertThat(service.generateStructured(user, AiGeneration.Task.DRAFT, "DRAFT", "fictional evidence").provider())
+                .isEqualTo("ollama");
+        verify(provider).generateStructured(eq(AiRoute.configured(env)),
+                argThat(instructions -> instructions.contains("caseId") && instructions.contains("sections")
+                        && instructions.contains("sourceRefs")), eq("fictional evidence"), anyInt());
+    }
     @Test void productionDoesNotInheritDevelopmentSettings() {
         env.setActiveProfiles("gcp");
         assertThatThrownBy(() -> service.evaluate(user, AiGeneration.Task.SUMMARY)).isInstanceOf(ApiException.class);
